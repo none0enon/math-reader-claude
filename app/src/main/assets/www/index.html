@@ -17029,6 +17029,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 method: 'GET',
                 headers: headers,
                 mode: 'cors',
+                // 书目会由其他设备更新，默认 HTTP 缓存可能让本机读到数小时前的索引。
+                cache: key === 'metadata.json' ? 'no-store' : 'default',
                 signal: options?.signal
             });
             
