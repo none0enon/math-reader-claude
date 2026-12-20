@@ -1,6 +1,8 @@
-// 完整备份的打包线程：逐条从 IndexedDB 取出数据，写进一个不压缩的 ZIP。
-// 内存里始终只有正在处理的一条；ZIP 写在浏览器的私有磁盘空间（OPFS），
-// 线程结束后占用的内存全部归还。不支持 OPFS 的浏览器退回到 Blob 拼接。
+// 完整备份的导出与导入线程。
+// 导出：逐条从 IndexedDB 取出数据，写进一个不压缩的 ZIP，写在浏览器的私有磁盘空间（OPFS）；
+// 不支持 OPFS 的浏览器退回到 Blob 拼接。
+// 导入：先校验整个文件，再逐条写回 IndexedDB。
+// 内存里始终只有正在处理的一条，线程结束后占用的内存全部归还。
 'use strict';
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -18,6 +20,10 @@ function updateCrc(crc, bytes) {
     for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 0xff];
     return crc;
 }
+
+// 读出 Blob 的一段；用完调用 release 立即归还内存，不等垃圾回收
+const readBytes = async (blob, start, end) => new Uint8Array(await blob.slice(start, Math.min(blob.size, end)).arrayBuffer());
+const release = bytes => { bytes.buffer.transfer?.(0); };
 
 // ---------- 输出 ----------
 async function openDiskSink(directory, fileName) {
@@ -133,6 +139,75 @@ function readRecord(key) {
     });
 }
 
+function writeRecord(record) {
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction('files', 'readwrite');
+        const failed = () => reject(transaction.error || new Error('IndexedDB write failed'));
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = failed;
+        transaction.onabort = failed;
+        transaction.objectStore('files').put(record);
+    });
+}
+
+// ---------- 长字符串 ----------
+// metadata.json 里的批注图片可能有几百 MB，整份解析会同时占用原文和结果两份内存。
+// 这里把超过 LONG_STRING_BYTES 的字符串值换成占位符，并记下它在文件中的位置；顺便去掉旧备份里的缩进。
+const LONG_STRING_BYTES = 32 * 1024;
+const QUOTE = 0x22, BACKSLASH = 0x5c;
+
+async function compactJson(blob, marker) {
+    let output = new Uint8Array(1024 * 1024), length = 0;
+    const ranges = [];
+    const reserve = extra => {
+        if (length + extra <= output.length) return;
+        const larger = new Uint8Array(Math.max(output.length * 2, length + extra));
+        larger.set(output.subarray(0, length));
+        output = larger;
+    };
+    let inString = false, escaped = false, skipping = false;
+    let stringStart = 0, outputStart = 0;   // 当前字符串在文件和输出中的起点（引号之后）
+    for (let base = 0; base < blob.size; base += CHUNK_BYTES) {
+        const bytes = await readBytes(blob, base, base + CHUNK_BYTES);
+        reserve(bytes.length + 64 * 1024);
+        for (let i = 0; i < bytes.length; i++) {
+            if (skipping && !escaped) {
+                // 已确定是长字符串：直接跳到下一个引号或反斜杠
+                const quote = bytes.indexOf(QUOTE, i);
+                const end = quote < 0 ? bytes.length : quote;
+                const slash = bytes.subarray(i, end).indexOf(BACKSLASH);
+                i = slash < 0 ? end : i + slash;
+                if (i >= bytes.length) break;
+            }
+            const byte = bytes[i];
+            if (!inString) {
+                if (byte <= 0x20) continue;
+                output[length++] = byte;
+                if (byte === QUOTE) { inString = true; stringStart = base + i + 1; outputStart = length; }
+                continue;
+            }
+            if (byte === QUOTE && !escaped) {
+                if (skipping) {
+                    const placeholder = encoder.encode(marker + ranges.length);
+                    ranges.push([stringStart, base + i]);
+                    reserve(placeholder.length + bytes.length);
+                    output.set(placeholder, length);
+                    length += placeholder.length;
+                }
+                output[length++] = QUOTE;
+                inString = skipping = false;
+                continue;
+            }
+            escaped = byte === BACKSLASH && !escaped;
+            if (skipping) continue;
+            output[length++] = byte;
+            if (length - outputStart > LONG_STRING_BYTES) { skipping = true; length = outputStart; }
+        }
+        release(bytes);
+    }
+    return { text: new TextDecoder().decode(output.subarray(0, length)), marker, ranges };
+}
+
 // ---------- 主线程调用的操作 ----------
 const operations = {
     async open({ directory, fileName }) {
@@ -200,6 +275,53 @@ const operations = {
         writeText(JSON.stringify(index));
         endEntry();
         return { count: index.length, unreadable };
+    },
+    // 逐条核对 CRC-32。items: [{ data, checksum }]
+    async verify({ items }) {
+        const total = items.reduce((sum, { data }) => sum + data.size, 0) || 1;
+        let done = 0;
+        for (const { data, checksum } of items) {
+            let crc = -1;
+            for (let at = 0; at < data.size; at += CHUNK_BYTES) {
+                const bytes = await readBytes(data, at, at + CHUNK_BYTES);
+                crc = updateCrc(crc, bytes);
+                done += bytes.length;
+                release(bytes);
+                postMessage({ progress: done / total });
+            }
+            if (((crc ^ -1) >>> 0) !== checksum) throw new Error('ZIP_ENTRY_CORRUPT');
+        }
+    },
+    compactJson({ data }) {
+        return compactJson(data, `@@${crypto.getRandomValues(new Uint32Array(4)).join('-')}:`);
+    },
+    // items: [{ key, kind, mime, data }]，data 是备份文件的切片。返回写入的条数
+    async restore({ items }) {
+        const total = items.reduce((sum, { data }) => sum + data.size, 0) || 1;
+        let done = 0, count = 0;
+        database = await openDatabase();
+        for (const { key, kind, mime, data } of items) {
+            let record;
+            if (kind === 'legacy') record = JSON.parse(await data.text());
+            else if (kind === 'blob') {
+                // 必须先读出内容：Safari 在线程里把文件切片存进 IndexedDB 时会忽略切片长度
+                const bytes = await readBytes(data, 0, data.size);
+                record = { id: key, data: new Blob([bytes], { type: mime || 'application/octet-stream' }) };
+                release(bytes);
+            }
+            else {
+                const text = await data.text();
+                record = { id: key, data: kind === 'json' ? JSON.parse(text) : text };
+            }
+            if (record && record.id !== undefined) {
+                await writeRecord({ id: record.id, data: record.data });
+                count++;
+            }
+            done += data.size;
+            postMessage({ progress: done / total });
+        }
+        database.close();
+        return count;
     },
     async finish() {
         if (entries.length > 0xffff) throw new Error('ZIP_TOO_LARGE');

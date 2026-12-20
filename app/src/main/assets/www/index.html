@@ -6111,7 +6111,7 @@
                     </div>
                     <div>
                         <div class="setting-item-label" data-i18n="import_data_zip">导入数据</div>
-                        <div class="setting-item-desc" data-i18n="import_data_zip_desc">从完整 ZIP 备份恢复</div>
+                        <div class="setting-item-desc" id="importDataDesc" data-i18n="import_data_zip_desc">从完整 ZIP 备份恢复</div>
                     </div>
                 </div>
                 <div class="setting-item-right">
@@ -7485,6 +7485,7 @@ generation_failed:'生成失败', network_api_retry:'请检查网络或 API 设�
             confirm_empty_local_overwrite_cloud:'本地数据为空。确定要覆盖非空的云端数据吗？', upload_cancelled:'上传已取消', recording_not_fully_saved:'录音尚未完整保存：{0}', cloud_index_repaired:'云端索引已修复', count_lectures:'{0} 篇讲义', count_abstracts:'{0} 篇摘要', count_class_materials:'{0} 个课堂素材', count_exercise_files:'{0} 个习题文件', count_note_pages:'{0} 页笔记', count_note_media:'{0} 个笔记媒体', confirm_empty_cloud_overwrite_local:'云端数据为空。确定要覆盖本地数据吗？', restore_cancelled:'恢复已取消', restore_notebook_detail:'，另恢复 {0} 页笔记和 {1} 个媒体文件',
             backup_progress:'正在打包… {0}%', backup_ready:'备份已打包完成', backup_save_to_files:'存储到“文件”…', backup_download:'直接下载', backup_large_hint:'文件较大，建议直接下载。', backup_no_space:'设备存储空间不足，无法生成备份', backup_worker_failed:'打包线程启动失败', backup_unreadable_detail:'（{0} 条记录无法读取，未包含）',
             check_update:'检查更新', update_current_version:'当前版本：{0}', update_available:'发现新版本', update_now:'立即更新', update_checking:'正在检查更新…', update_latest:'已是最新版本', update_check_failed:'检查更新失败：', update_applying:'正在保存并更新…', update_failed:'更新失败：', update_with_apk:'随 APK 安装包更新', update_wait_recording:'正在录音，结束后再更新', update_wait_export:'正在导出备份，完成后再更新', update_wait_generating:'正在生成内容，完成后再更新', update_wait_sync:'正在同步，完成后再更新',
+            backup_incomplete:'备份文件不完整，请重新拷贝或重新导出', backup_corrupt:'备份文件已损坏，请重新拷贝或重新导出', import_verifying:'正在校验… {0}%', import_restoring:'正在恢复… {0}%', import_no_space:'设备存储空间不足，无法导入备份', update_wait_import:'正在导入备份，请等待完成',
             backup_file_too_large:'备份文件过大', compressed_zip_unsupported:'不支持压缩格式的 ZIP 条目', zip_descriptor_unsupported:'不支持带数据描述符的 ZIP 条目', recording_backup_source_size_invalid:'录音备份源大小无效：{0}', recording_backup_manifest_invalid:'录音备份清单无效：{0}', recording_backup_chunk_missing:'录音 {0} 的第 {1} 个备份分块缺失', recording_backup_length_failed:'录音备份长度校验失败：{0}', unknown_recording_backup_source:'未知的录音备份源：{0}', legacy_recording_missing:'旧版录音缺失：{0}', recording_backup_chunk_length_failed:'录音备份分块长度校验失败：{0}', recording_backup_chunk_missing_simple:'录音备份分块缺失：{0}', recording_has_no_backup_data:'录音没有可备份的数据：{0}', stop_recording_before_backup:'请先停止录音再备份', packing_zip_backup:'正在打包 ZIP 备份…', recording_added_during_export:'导出期间新增的录音',
             export_local_files_detail:'（含 {0} 个本地文件）', export_missing_recordings_detail:'（另含 {0} 个补充录音）', export_failed:'导出失败：', confirm_import_zip_overwrite:'导入 ZIP 备份将覆盖当前数据，是否继续？', parsing_zip_backup:'正在解析 ZIP 备份…', backup_missing_metadata:'备份中缺少 metadata.json', missing_recordings_manifest_invalid:'补充录音清单无效', missing_recordings_manifest_invalid_id:'补充录音清单包含无效 ID', recording_backup_index_invalid:'录音备份索引无效', recording_backup_chunk_invalid:'录音 {0} 的第 {1} 个备份分块无效', import_complete_files:'导入完成，共恢复 {0} 个文件', import_failed:'导入失败：',
             indexeddb_unavailable:'IndexedDB 不可用', transaction_aborted:'事务被中止：{0}', unknown_reason:'未知原因', recording_transaction_failed:'录音事务失败', recording_transaction_aborted:'录音事务被中止', class_file_transaction_failed:'课堂文件事务失败', class_file_transaction_aborted:'课堂文件事务被中止', recording_storage_module_not_loaded:'录音存储模块未加载', class_lecture_content_empty:'课堂讲义内容为空', data_structure_corrupt:'数据结构损坏：books/papers 不是数组'
@@ -7509,6 +7510,7 @@ generation_failed:'Generation failed', network_api_retry:'Check your network or 
             confirm_empty_local_overwrite_cloud:'Local data is empty. Overwrite non-empty cloud data?', upload_cancelled:'Upload cancelled', recording_not_fully_saved:'Recording is not fully saved: {0}', cloud_index_repaired:'Cloud index repaired', count_lectures:'{0} lectures', count_abstracts:'{0} abstracts', count_class_materials:'{0} class materials', count_exercise_files:'{0} exercise files', count_note_pages:'{0} note pages', count_note_media:'{0} note media files', confirm_empty_cloud_overwrite_local:'Cloud data is empty. Overwrite local data?', restore_cancelled:'Restore cancelled', restore_notebook_detail:', plus {0} note pages and {1} media files',
             backup_progress:'Packing… {0}%', backup_ready:'Backup is ready', backup_save_to_files:'Save to Files…', backup_download:'Download', backup_large_hint:'This file is large. Downloading is recommended.', backup_no_space:'Not enough device storage to create the backup', backup_worker_failed:'The backup worker could not start', backup_unreadable_detail:' ({0} unreadable records were left out)',
             check_update:'Check for Updates', update_current_version:'Current version: {0}', update_available:'A new version is available', update_now:'Update now', update_checking:'Checking for updates…', update_latest:'You have the latest version', update_check_failed:'Update check failed: ', update_applying:'Saving and updating…', update_failed:'Update failed: ', update_with_apk:'Updated together with the APK', update_wait_recording:'Recording in progress. Update after it ends', update_wait_export:'Backup in progress. Update after it finishes', update_wait_generating:'Content is being generated. Update after it finishes', update_wait_sync:'Sync in progress. Update after it finishes',
+            backup_incomplete:'The backup file is incomplete. Copy or export it again', backup_corrupt:'The backup file is damaged. Copy or export it again', import_verifying:'Verifying… {0}%', import_restoring:'Restoring… {0}%', import_no_space:'Not enough device storage to import the backup', update_wait_import:'A backup is being imported. Please wait',
             backup_file_too_large:'Backup file is too large', compressed_zip_unsupported:'Compressed ZIP entries are not supported', zip_descriptor_unsupported:'ZIP data descriptors are not supported', recording_backup_source_size_invalid:'Invalid recording backup source size: {0}', recording_backup_manifest_invalid:'Invalid recording backup manifest: {0}', recording_backup_chunk_missing:'Backup chunk {1} is missing for recording {0}', recording_backup_length_failed:'Recording backup length verification failed: {0}', unknown_recording_backup_source:'Unknown recording backup source: {0}', legacy_recording_missing:'Legacy recording is missing: {0}', recording_backup_chunk_length_failed:'Recording backup chunk length verification failed: {0}', recording_backup_chunk_missing_simple:'Recording backup chunk is missing: {0}', recording_has_no_backup_data:'Recording has no data to back up: {0}', stop_recording_before_backup:'Stop recording before creating a backup', packing_zip_backup:'Packing ZIP backup…', recording_added_during_export:'Recording added during export',
             export_local_files_detail:' ({0} local files included)', export_missing_recordings_detail:' ({0} supplemental recordings included)', export_failed:'Export failed: ', confirm_import_zip_overwrite:'Importing this ZIP backup will overwrite current data. Continue?', parsing_zip_backup:'Parsing ZIP backup…', backup_missing_metadata:'metadata.json is missing from the backup', missing_recordings_manifest_invalid:'Supplemental recording manifest is invalid', missing_recordings_manifest_invalid_id:'Supplemental recording manifest contains an invalid ID', recording_backup_index_invalid:'Recording backup index is invalid', recording_backup_chunk_invalid:'Backup chunk {1} is invalid for recording {0}', import_complete_files:'Import complete: {0} files restored', import_failed:'Import failed: ',
             indexeddb_unavailable:'IndexedDB is unavailable', transaction_aborted:'Transaction aborted: {0}', unknown_reason:'Unknown reason', recording_transaction_failed:'Recording transaction failed', recording_transaction_aborted:'Recording transaction was aborted', class_file_transaction_failed:'Class file transaction failed', class_file_transaction_aborted:'Class file transaction was aborted', recording_storage_module_not_loaded:'Recording storage module is not loaded', class_lecture_content_empty:'Class lecture content is empty', data_structure_corrupt:'Corrupted data structure: books/papers must be arrays'
@@ -7533,6 +7535,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             confirm_empty_local_overwrite_cloud:'Les données locales sont vides. Remplacer les données cloud non vides ?', upload_cancelled:'Envoi annulé', recording_not_fully_saved:"L’enregistrement n’est pas entièrement sauvegardé : {0}", cloud_index_repaired:'Index cloud réparé', count_lectures:'{0} cours', count_abstracts:'{0} résumés', count_class_materials:'{0} supports de cours', count_exercise_files:'{0} fichiers d’exercices', count_note_pages:'{0} pages de notes', count_note_media:'{0} médias de notes', confirm_empty_cloud_overwrite_local:'Les données cloud sont vides. Remplacer les données locales ?', restore_cancelled:'Restauration annulée', restore_notebook_detail:', plus {0} pages de notes et {1} médias',
             backup_progress:'Création… {0} %', backup_ready:'La sauvegarde est prête', backup_save_to_files:'Enregistrer dans Fichiers…', backup_download:'Télécharger', backup_large_hint:'Fichier volumineux : le téléchargement est recommandé.', backup_no_space:'Espace insuffisant pour créer la sauvegarde', backup_worker_failed:'Impossible de lancer la création de la sauvegarde', backup_unreadable_detail:' ({0} éléments illisibles non inclus)',
             check_update:'Rechercher des mises à jour', update_current_version:'Version actuelle : {0}', update_available:'Nouvelle version disponible', update_now:'Mettre à jour', update_checking:'Recherche de mises à jour…', update_latest:'Vous avez la dernière version', update_check_failed:'Échec de la recherche : ', update_applying:'Enregistrement et mise à jour…', update_failed:'Échec de la mise à jour : ', update_with_apk:'Mis à jour avec l’APK', update_wait_recording:'Enregistrement audio en cours. Mettez à jour ensuite', update_wait_export:'Sauvegarde en cours. Mettez à jour ensuite', update_wait_generating:'Génération en cours. Mettez à jour ensuite', update_wait_sync:'Synchronisation en cours. Mettez à jour ensuite',
+            backup_incomplete:'Sauvegarde incomplète. Copiez-la ou exportez-la de nouveau', backup_corrupt:'Sauvegarde endommagée. Copiez-la ou exportez-la de nouveau', import_verifying:'Vérification… {0} %', import_restoring:'Restauration… {0} %', import_no_space:'Espace insuffisant pour importer la sauvegarde', update_wait_import:'Importation en cours. Veuillez patienter',
             backup_file_too_large:'Le fichier de sauvegarde est trop volumineux', compressed_zip_unsupported:'Les entrées ZIP compressées ne sont pas prises en charge', zip_descriptor_unsupported:'Les descripteurs de données ZIP ne sont pas pris en charge', recording_backup_source_size_invalid:'Taille de source de sauvegarde invalide : {0}', recording_backup_manifest_invalid:'Manifeste de sauvegarde invalide : {0}', recording_backup_chunk_missing:"Le segment {1} de l’enregistrement {0} manque dans la sauvegarde", recording_backup_length_failed:'Échec de vérification de la longueur de la sauvegarde : {0}', unknown_recording_backup_source:'Source de sauvegarde inconnue : {0}', legacy_recording_missing:'Ancien enregistrement manquant : {0}', recording_backup_chunk_length_failed:'Échec de vérification de la longueur du segment : {0}', recording_backup_chunk_missing_simple:'Segment de sauvegarde manquant : {0}', recording_has_no_backup_data:"L’enregistrement ne contient aucune donnée à sauvegarder : {0}", stop_recording_before_backup:"Arrêtez l’enregistrement avant de créer une sauvegarde", packing_zip_backup:'Création de la sauvegarde ZIP…', recording_added_during_export:'Enregistrement ajouté pendant l’exportation',
             export_local_files_detail:' ({0} fichiers locaux inclus)', export_missing_recordings_detail:' ({0} enregistrements supplémentaires inclus)', export_failed:"Échec de l’exportation : ", confirm_import_zip_overwrite:'Importer cette sauvegarde ZIP remplacera les données actuelles. Continuer ?', parsing_zip_backup:'Analyse de la sauvegarde ZIP…', backup_missing_metadata:'metadata.json manque dans la sauvegarde', missing_recordings_manifest_invalid:'Le manifeste des enregistrements supplémentaires est invalide', missing_recordings_manifest_invalid_id:'Le manifeste contient un identifiant invalide', recording_backup_index_invalid:"L’index de sauvegarde des enregistrements est invalide", recording_backup_chunk_invalid:'Le segment {1} de l’enregistrement {0} est invalide', import_complete_files:'Importation terminée : {0} fichiers restaurés', import_failed:"Échec de l’importation : ",
             indexeddb_unavailable:'IndexedDB est indisponible', transaction_aborted:'Transaction interrompue : {0}', unknown_reason:'Raison inconnue', recording_transaction_failed:"Échec de la transaction d’enregistrement", recording_transaction_aborted:"La transaction d’enregistrement a été interrompue", class_file_transaction_failed:'Échec de la transaction du fichier de cours', class_file_transaction_aborted:'La transaction du fichier de cours a été interrompue', recording_storage_module_not_loaded:"Le module de stockage des enregistrements n’est pas chargé", class_lecture_content_empty:'Le contenu du cours est vide', data_structure_corrupt:'Structure de données corrompue : books/papers doivent être des tableaux'
@@ -8890,6 +8893,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 把有变化的标注大数据、草稿画布和截图写入 IDB
         async function saveBlobsToIDB() {
+            if (appDataReplacing) return;
             const allDocs = [...(appData.books || []), ...(appData.papers || []), ...(appData.archived || [])];
             for (const doc of allDocs) {
                 if (doc.annotations && doc.annotations.length > 0 && doc.id) {
@@ -9129,7 +9133,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 让做题页退出时能确认 pageCount 等关键元数据已经真正落盘。
         let _exercisesDataSavePromise = Promise.resolve(true);
 
+        // 导入备份正在替换 appData：内容不完整，禁止保存
+        let appDataReplacing = false;
+
         function saveData() {
+            if (appDataReplacing) return true;   // 导入结束时会统一保存
             encodePendingReaderInk();
             // 保存时不包含data字段（大文件数据在IndexedDB）
             // Strip large in-memory data BEFORE JSON.stringify to prevent OOM
@@ -19312,9 +19320,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // ==================== Data Management ====================
         const BACKUP_DIRECTORY = 'math-reader-backup';
         let backupExportRunning = false;
+        let backupImportRunning = false;
+        const IMPORT_BATCH_BYTES = 64 * 1024 * 1024;
 
         // 打包线程的调用接口，见 backup-worker.js
-        function openBackupWorker(onProgress) {
+        function openBackupWorker(onProgress, noSpaceMessage) {
             const worker = new Worker('backup-worker.js');
             const waiting = new Map();
             let nextId = 0;
@@ -19328,7 +19338,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 waiting.delete(data.id);
                 if (!data.error) call.resolve(data.result);
                 else if (data.error.message === 'ZIP_TOO_LARGE') call.reject(new Error(i18n('backup_file_too_large')));
-                else if (data.error.name === 'QuotaExceededError') call.reject(new Error(i18n('backup_no_space')));
+                else if (data.error.message === 'ZIP_ENTRY_CORRUPT') call.reject(new Error(i18n('backup_corrupt')));
+                else if (data.error.name === 'QuotaExceededError') call.reject(new Error(noSpaceMessage));
                 else call.reject(new Error(data.error.message || data.error.name));
             };
             worker.onerror = event => fail(new Error(event.message || i18n('backup_worker_failed')));
@@ -19431,7 +19442,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
         function dataZipReadU16(v, p) { return v.getUint16(p, true); }
         function dataZipReadU32(v, p) { return v.getUint32(p, true); }
-        async function dataZipRead(file) {
+        // 返回 { 条目名: 文件切片 }，checksums 按条目名记录 CRC-32
+        async function dataZipRead(file, checksums = null) {
+            // 没拷完整的文件缺少结尾的目录标记；导入会覆盖现有数据，必须在动手之前发现
+            const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer());
+            let end = tail.length - 22;
+            while (end >= 0 && !(tail[end] === 0x50 && tail[end + 1] === 0x4b && tail[end + 2] === 5 && tail[end + 3] === 6)) end--;
+            if (end < 0) throw new Error(i18n('backup_incomplete'));
             const out = {};
             let p = 0;
             while (p + 30 <= file.size) {
@@ -19445,7 +19462,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const nameBytes = new Uint8Array(await file.slice(p + 30, p + 30 + nameLen).arrayBuffer());
                 const name = new TextDecoder().decode(nameBytes);
                 const dataStart = p + 30 + nameLen + extraLen;
+                if (dataStart + size > file.size) throw new Error(i18n('backup_incomplete'));
                 out[name] = file.slice(dataStart, dataStart + size);
+                if (checksums) checksums[name] = dataZipReadU32(view, 14);
                 p = dataStart + size;
             }
             return out;
@@ -19612,6 +19631,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         async function exportData() {
             if (backupExportRunning) { showToast(i18n('packing_zip_backup')); return; }
+            if (backupImportRunning) { showToast(i18n('update_wait_import')); return; }
             let worker = null;
             try {
                 if (classroomRecordingState) {
@@ -19768,7 +19788,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }))
                     };
                 }
-                worker = openBackupWorker(showProgress);
+                worker = openBackupWorker(showProgress, i18n('backup_no_space'));
                 const fileName = 'math-reader-full-export-' + new Date().toISOString().slice(0, 10) + '.zip';
                 const { onDisk } = await worker.call('open', { directory: BACKUP_DIRECTORY, fileName });
                 await worker.call('begin', { name: 'metadata.json' });
@@ -19859,44 +19879,63 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         }
 
+        // 把占位符换回原来的长字符串，每次只从备份文件里读一条
+        async function restoreLongStrings(root, source, marker, ranges) {
+            const pending = [root];
+            while (pending.length) {
+                const node = pending.pop();
+                for (const key of Object.keys(node)) {
+                    const value = node[key];
+                    if (value && typeof value === 'object') pending.push(value);
+                    else if (typeof value === 'string' && value.startsWith(marker)) {
+                        const [start, end] = ranges[Number(value.slice(marker.length))];
+                        const raw = await source.slice(start, end).text();
+                        node[key] = raw.includes('\\') ? JSON.parse('"' + raw + '"') : raw;
+                    }
+                }
+            }
+        }
+
         async function importDataZip(event) {
             const input = event.target;
             const file = input.files && input.files[0];
             input.value = '';
             if (!file) return;
+            if (backupImportRunning || backupExportRunning) {
+                showToast(i18n(backupImportRunning ? 'update_wait_import' : 'update_wait_export'));
+                return;
+            }
             if (!confirm(i18n('confirm_import_zip_overwrite'))) return;
+            const status = document.getElementById('importDataDesc');
+            let statusKey = 'import_verifying';
+            const showProgress = ratio => { status.textContent = i18n(statusKey, Math.round(ratio * 100)); };
+            let worker = null;
+            let replaced = false;
+            backupImportRunning = true;
             try {
                 showToast(i18n('parsing_zip_backup'));
-                const entries = await dataZipRead(file);
+                showProgress(0);
+                flushReaderInk();
+                await flushBlobSave();
+                // 校验、写入正文都在独立线程里逐条进行。替换当前数据放在最后一步，
+                // 在那之前出错（文件损坏、空间不足）时，当前资料的索引保持不变
+                const checksums = {};
+                const entries = await dataZipRead(file, checksums);
                 if (!entries['metadata.json']) throw new Error(i18n('backup_missing_metadata'));
-                const imported = JSON.parse(await dataZipText(entries['metadata.json']));
+                worker = openBackupWorker(showProgress, i18n('import_no_space'));
+                await worker.call('verify', {
+                    items: Object.keys(entries).map(name => ({ data: entries[name], checksum: checksums[name] }))
+                });
+                // 批注图片等长字符串先用占位符代替，最后再逐条填回
+                const { text, marker, ranges } = await worker.call('compactJson', { data: entries['metadata.json'] });
+                const imported = JSON.parse(text);
                 if (imported.exportFormat && !['math-reader-full-zip-v1', 'math-reader-full-zip-v2'].includes(imported.exportFormat)) {
                     console.warn('未知导出格式:', imported.exportFormat);
                 }
-                // 后续会替换整包数据；旧习题位置同步不得跨过这条边界写入导入内容。
-                exInvalidatePositionSyncs();
-                const oldSettings = appData.settings || {};
-                appData = {
-                    books: imported.books || [],
-                    papers: imported.papers || [],
-                    notes: imported.notes || {},
-                    archived: imported.archived || [],
-                    settings: { ...(imported.settings || {}), ...pickApiSettingsFrom(oldSettings) },
-                    lectures: imported.lectures || {},
-                    lectureDrafts: imported.lectureDrafts || {},
-                    lectureDrawings: imported.lectureDrawings || {},
-                    lectureStrokesData: imported.lectureStrokesData || {},
-                    drafts: imported.drafts || {},
-                    classroom: imported.classroom || { courses: [], seminars: [] },
-                    classroomTombstones: mergeClassroomTombstones(imported.classroomTombstones),
-                    classroomSyncOutbox: mergeClassroomTombstones(imported.classroomSyncOutbox),
-                    exercises: imported.exercises || { folders: [], wrongByFolder: {}, archivedWrong: {} },
-                    notebooks: imported.notebooks || { items: [], reviews: [] }
-                };
                 const recordingIdPattern = /^[A-Za-z0-9_-]{8,160}$/;
                 const includedRecordingIds = new Set();
                 for (const listKey of ['courses', 'seminars']) {
-                    for (const folder of (appData.classroom?.[listKey] || [])) {
+                    for (const folder of (imported.classroom?.[listKey] || [])) {
                         for (const session of (folder.sessions || [])) {
                             for (const material of (session.sourceFolder || [])) {
                                 if (material?.type === 'recording' &&
@@ -19942,27 +19981,35 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     }
                     recordingIndex = parsedIndex;
                 }
-                let restored = 0;
-                if (entries['idb/index.json']) {
-                    const index = JSON.parse(await dataZipText(entries['idb/index.json']));
-                    for (const item of index) {
-                        const entry = entries[item.path];
-                        if (!entry || item.id === undefined) continue;
-                        let value;
-                        if (item.kind === 'blob') value = new Blob([entry], { type: item.mime || 'application/octet-stream' });
-                        else if (item.kind === 'json') value = JSON.parse(await dataZipText(entry));
-                        else value = await dataZipText(entry);
-                        await saveFileData(item.id, value);
-                        restored++;
-                    }
-                } else {
+                const records = entries['idb/index.json']
+                    ? JSON.parse(await dataZipText(entries['idb/index.json']))
+                        .filter(item => item.id !== undefined && entries[item.path])
+                        .map(item => ({ key: item.id, kind: item.kind, mime: item.mime, data: entries[item.path] }))
                     // 兼容旧的 v1 JSON IDB entry。
-                    for (const [name, bytes] of Object.entries(entries)) {
-                        if (!name.startsWith('idb/') || !name.endsWith('.json')) continue;
-                        const rec = JSON.parse(await dataZipText(bytes));
-                        if (rec && rec.id !== undefined) { await saveFileData(rec.id, rec.data); restored++; }
-                    }
+                    : Object.keys(entries).filter(name => name.startsWith('idb/') && name.endsWith('.json'))
+                        .map(name => ({ kind: 'legacy', data: entries[name] }));
+                statusKey = 'import_restoring';
+                showProgress(0);
+                // 线程里用过的大字符串何时回收由浏览器决定，结束线程才一定归还，所以分批换新线程
+                const totalBytes = records.reduce((sum, record) => sum + record.data.size, 0) || 1;
+                let restored = 0, doneBytes = 0;
+                for (let next = 0; next < records.length;) {
+                    const batch = [];
+                    let batchBytes = 0;
+                    do {
+                        batchBytes += records[next].data.size;
+                        batch.push(records[next++]);
+                    } while (next < records.length && batchBytes + records[next].data.size <= IMPORT_BATCH_BYTES);
+                    worker.close();
+                    worker = openBackupWorker(ratio => showProgress((doneBytes + ratio * batchBytes) / totalBytes),
+                        i18n('import_no_space'));
+                    restored += await worker.call('restore', { items: batch });
+                    doneBytes += batchBytes;
                 }
+                worker.close();
+                worker = null;
+                // 打包线程直接写了 IndexedDB，之前记下的“已保存”内容不再可信
+                savedBlobRefs.clear();
                 if (recordingIndex.length) {
                     initRecordingStore();
                     for (const item of recordingIndex) {
@@ -19988,18 +20035,48 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                             }
                             return entry.slice(0, entry.size, item.mimeType || 'audio/webm');
                         });
-                        const found = _findRecordingMaterial(item.id);
-                        if (found) {
-                            found.material.storageFormat = window.RecordingStorage.FORMAT;
-                            found.material.nativeMirror = false;
-                            found.material.recordingStatus = item.incomplete ? 'recovered-incomplete' : 'ready';
-                            if (item.incomplete) {
-                                found.material.recordingCloudCommitted = false;
-                                found.material.recordingMetadataCloudCommitted = false;
-                            }
-                        }
                         _callNativeRecording('deleteRecording', item.id);
                         restored++;
+                    }
+                }
+                // 后续会替换整包数据；旧习题位置同步不得跨过这条边界写入导入内容。
+                exInvalidatePositionSyncs();
+                const oldSettings = appData.settings || {};
+                // 填回图片之前 appData 里还有占位符：期间不保存、不上传
+                replaced = appDataReplacing = true;
+                const uploadAllowed = appDataLoaded;
+                appDataLoaded = false;
+                appData = {
+                    books: imported.books || [],
+                    papers: imported.papers || [],
+                    notes: imported.notes || {},
+                    archived: imported.archived || [],
+                    settings: { ...(imported.settings || {}), ...pickApiSettingsFrom(oldSettings) },
+                    lectures: imported.lectures || {},
+                    lectureDrafts: imported.lectureDrafts || {},
+                    lectureDrawings: imported.lectureDrawings || {},
+                    lectureStrokesData: imported.lectureStrokesData || {},
+                    drafts: imported.drafts || {},
+                    classroom: imported.classroom || { courses: [], seminars: [] },
+                    classroomTombstones: mergeClassroomTombstones(imported.classroomTombstones),
+                    classroomSyncOutbox: mergeClassroomTombstones(imported.classroomSyncOutbox),
+                    exercises: imported.exercises || { folders: [], wrongByFolder: {}, archivedWrong: {} },
+                    notebooks: imported.notebooks || { items: [], reviews: [] }
+                };
+                // 旧数据的图片此时已可回收，再逐条填回批注图片，内存里不会同时有两份
+                await restoreLongStrings(appData, entries['metadata.json'], marker, ranges);
+                appDataReplacing = false;
+                appDataLoaded = uploadAllowed;
+                for (const item of recordingIndex) {
+                    const found = _findRecordingMaterial(item.id);
+                    if (found) {
+                        found.material.storageFormat = window.RecordingStorage.FORMAT;
+                        found.material.nativeMirror = false;
+                        found.material.recordingStatus = item.incomplete ? 'recovered-incomplete' : 'ready';
+                        if (item.incomplete) {
+                            found.material.recordingCloudCommitted = false;
+                            found.material.recordingMetadataCloudCommitted = false;
+                        }
                     }
                 }
                 const cleanupRecordingIds = missingRecordingIds.filter(id => {
@@ -20036,6 +20113,14 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             } catch (err) {
                 console.error('导入 ZIP 失败:', err);
                 showToast(i18n('import_failed') + err.message);
+                // 已经开始替换才出错：内存中的数据不完整，重新载入存储里的版本
+                if (replaced) setTimeout(() => location.reload(), 2500);
+            } finally {
+                if (worker) worker.close();
+                // 中途失败时，正文里可能已有备份中的版本；让下次保存把当前内容重新写回
+                savedBlobRefs.clear();
+                backupImportRunning = false;
+                status.textContent = i18n('import_data_zip_desc');
             }
         }
 
@@ -34099,6 +34184,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         function appUpdateBlocker() {
             if (classroomRecordingState) return i18n('update_wait_recording');
             if (backupExportRunning) return i18n('update_wait_export');
+            if (backupImportRunning) return i18n('update_wait_import');
             if (lectureStreams.size || abstractStreams.size) return i18n('update_wait_generating');
             if (r2SyncInProgress) return i18n('update_wait_sync');
             return null;
