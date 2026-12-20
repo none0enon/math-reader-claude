@@ -1033,6 +1033,8 @@
         body.reader-pen-mode #readerContainer *,
         body.lecture-pen-mode #lectureViewerContent,
         body.lecture-pen-mode #lectureViewerContent *,
+        #draftCanvasWrapper.active,
+        #draftCanvasWrapper.active *,
         #lectureDraftCanvasWrapper.active,
         #lectureDraftCanvasWrapper.active *,
         html.nb-editor-open,
@@ -3267,6 +3269,50 @@
         }
         .toast.stream-notice.show { pointer-events: auto; }
 
+        /* 新版本提示 */
+        .app-update-bar {
+            position: fixed;
+            left: 50%;
+            bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+            transform: translateX(-50%);
+            display: none;
+            align-items: center;
+            gap: 10px;
+            max-width: calc(100vw - 32px);
+            padding: 8px 8px 8px 16px;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+            font-size: 14px;
+            white-space: nowrap;
+            z-index: 150;   /* 低于弹窗和全屏书写界面，不打断正在做的事 */
+        }
+        .app-update-bar.show { display: flex; }
+        .app-update-bar button { border: none; border-radius: 8px; font-size: 14px; cursor: pointer; }
+        .app-update-apply { min-height: 36px; padding: 0 14px; background: var(--accent); color: white; }
+        .app-update-dismiss { width: 36px; height: 36px; background: none; color: var(--text-muted); }
+
+        .backup-save-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+        .backup-save-actions.prefer-download { flex-direction: column-reverse; }
+        .backup-save-actions button {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .backup-save-actions:not(.prefer-download) #backupShareBtn,
+        .backup-save-actions.prefer-download #backupDownloadBtn {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: white;
+        }
+
         /* File drop zone */
         .drop-zone {
             border: 2px dashed var(--border-color);
@@ -5083,6 +5129,11 @@
 <body>
     <!-- Toast -->
     <div class="toast" id="toast"></div>
+    <div class="app-update-bar" id="appUpdateBar" role="status">
+        <span data-i18n="update_available">发现新版本</span>
+        <button class="app-update-apply" onclick="applyAppUpdate()" data-i18n="update_now">立即更新</button>
+        <button class="app-update-dismiss" onclick="dismissAppUpdate()" aria-label="关闭" data-i18n="close" data-i18n-attr="aria-label">&times;</button>
+    </div>
     <div class="toast stream-notice" id="aiStreamNotice" onclick="this.classList.remove('show')"></div>
 
     <!-- ==================== Page 1: Library ==================== -->
@@ -5967,6 +6018,20 @@
         <!-- Data Management -->
         <div class="settings-section">
             <div class="settings-section-title" data-i18n="data_management">数据管理</div>
+            <div class="setting-item" onclick="checkForAppUpdateManually()">
+                <div class="setting-item-left">
+                    <div class="setting-item-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                    </div>
+                    <div>
+                        <div class="setting-item-label" data-i18n="check_update">检查更新</div>
+                        <div class="setting-item-desc" id="appVersionDesc"></div>
+                    </div>
+                </div>
+                <div class="setting-item-right">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                </div>
+            </div>
             <div class="setting-item" onclick="showModal('r2ConfigModal');loadR2Config()">
                 <div class="setting-item-left">
                     <div class="setting-item-icon">
@@ -6032,7 +6097,7 @@
                     </div>
                     <div>
                         <div class="setting-item-label" data-i18n="export_data">导出数据</div>
-                        <div class="setting-item-desc" data-i18n="export_data_desc">导出完整 ZIP 备份</div>
+                        <div class="setting-item-desc" id="exportDataDesc" data-i18n="export_data_desc">导出完整 ZIP 备份</div>
                     </div>
                 </div>
                 <div class="setting-item-right">
@@ -6072,6 +6137,22 @@
     </div>
 
     <!-- ==================== AI Modal ==================== -->
+    <!-- 备份打包完成（iPad / iPhone） -->
+    <div class="modal-overlay" id="backupSaveModal" onclick="closeBackupDialog()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <span class="modal-title" data-i18n="backup_ready">备份已打包完成</span>
+                <button class="modal-close" onclick="closeBackupDialog()">&times;</button>
+            </div>
+            <div id="backupSaveInfo" style="font-size:13px;line-height:1.6;color:var(--text-secondary);word-break:break-word;"></div>
+            <div id="backupSaveHint" style="display:none;margin-top:8px;font-size:12px;color:var(--text-muted);" data-i18n="backup_large_hint">文件较大，建议直接下载。</div>
+            <div class="backup-save-actions" id="backupSaveActions">
+                <button id="backupShareBtn" onclick="shareBackupFile()" data-i18n="backup_save_to_files">存储到“文件”…</button>
+                <button id="backupDownloadBtn" onclick="downloadBackupFile()" data-i18n="backup_download">直接下载</button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="aiModal" onclick="hideModal('aiModal')">
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -7402,6 +7483,8 @@ generation_failed:'生成失败', network_api_retry:'请检查网络或 API 设�
             notification_lecture_sync_title:'讲义同步完成', notification_lecture_sync_body:'讲义已同步到云端', notification_abstract_sync_title:'摘要同步完成', notification_abstract_sync_body:'摘要已同步到云端', network_endpoint_cors_error:'网络、Endpoint 或 CORS 配置错误', permission_key_error:'权限或密钥错误', bucket_not_found:'未找到存储桶',
             local_recording_chunk_corrupt:'本地录音分块 {0} 损坏', recording_source_size_failed:'无法确认录音源文件大小', cloud_recording_manifest_invalid:'云端录音清单无效', cloud_recording_chunk_invalid:'云端录音分块 {0} 无效', cloud_recording_chunk_hash_failed:'云端录音分块 {0} 校验失败', delete_cloud_recording_manifest_failed:'删除云端录音清单失败：{0}', delete_cloud_recording_chunk_failed:'删除云端录音分块失败：{0}', delete_legacy_cloud_recording_failed:'删除旧版云端录音失败：{0}',
             confirm_empty_local_overwrite_cloud:'本地数据为空。确定要覆盖非空的云端数据吗？', upload_cancelled:'上传已取消', recording_not_fully_saved:'录音尚未完整保存：{0}', cloud_index_repaired:'云端索引已修复', count_lectures:'{0} 篇讲义', count_abstracts:'{0} 篇摘要', count_class_materials:'{0} 个课堂素材', count_exercise_files:'{0} 个习题文件', count_note_pages:'{0} 页笔记', count_note_media:'{0} 个笔记媒体', confirm_empty_cloud_overwrite_local:'云端数据为空。确定要覆盖本地数据吗？', restore_cancelled:'恢复已取消', restore_notebook_detail:'，另恢复 {0} 页笔记和 {1} 个媒体文件',
+            backup_progress:'正在打包… {0}%', backup_ready:'备份已打包完成', backup_save_to_files:'存储到“文件”…', backup_download:'直接下载', backup_large_hint:'文件较大，建议直接下载。', backup_no_space:'设备存储空间不足，无法生成备份', backup_worker_failed:'打包线程启动失败', backup_unreadable_detail:'（{0} 条记录无法读取，未包含）',
+            check_update:'检查更新', update_current_version:'当前版本：{0}', update_available:'发现新版本', update_now:'立即更新', update_checking:'正在检查更新…', update_latest:'已是最新版本', update_check_failed:'检查更新失败：', update_applying:'正在保存并更新…', update_failed:'更新失败：', update_with_apk:'随 APK 安装包更新', update_wait_recording:'正在录音，结束后再更新', update_wait_export:'正在导出备份，完成后再更新', update_wait_generating:'正在生成内容，完成后再更新', update_wait_sync:'正在同步，完成后再更新',
             backup_file_too_large:'备份文件过大', compressed_zip_unsupported:'不支持压缩格式的 ZIP 条目', zip_descriptor_unsupported:'不支持带数据描述符的 ZIP 条目', recording_backup_source_size_invalid:'录音备份源大小无效：{0}', recording_backup_manifest_invalid:'录音备份清单无效：{0}', recording_backup_chunk_missing:'录音 {0} 的第 {1} 个备份分块缺失', recording_backup_length_failed:'录音备份长度校验失败：{0}', unknown_recording_backup_source:'未知的录音备份源：{0}', legacy_recording_missing:'旧版录音缺失：{0}', recording_backup_chunk_length_failed:'录音备份分块长度校验失败：{0}', recording_backup_chunk_missing_simple:'录音备份分块缺失：{0}', recording_has_no_backup_data:'录音没有可备份的数据：{0}', stop_recording_before_backup:'请先停止录音再备份', packing_zip_backup:'正在打包 ZIP 备份…', recording_added_during_export:'导出期间新增的录音',
             export_local_files_detail:'（含 {0} 个本地文件）', export_missing_recordings_detail:'（另含 {0} 个补充录音）', export_failed:'导出失败：', confirm_import_zip_overwrite:'导入 ZIP 备份将覆盖当前数据，是否继续？', parsing_zip_backup:'正在解析 ZIP 备份…', backup_missing_metadata:'备份中缺少 metadata.json', missing_recordings_manifest_invalid:'补充录音清单无效', missing_recordings_manifest_invalid_id:'补充录音清单包含无效 ID', recording_backup_index_invalid:'录音备份索引无效', recording_backup_chunk_invalid:'录音 {0} 的第 {1} 个备份分块无效', import_complete_files:'导入完成，共恢复 {0} 个文件', import_failed:'导入失败：',
             indexeddb_unavailable:'IndexedDB 不可用', transaction_aborted:'事务被中止：{0}', unknown_reason:'未知原因', recording_transaction_failed:'录音事务失败', recording_transaction_aborted:'录音事务被中止', class_file_transaction_failed:'课堂文件事务失败', class_file_transaction_aborted:'课堂文件事务被中止', recording_storage_module_not_loaded:'录音存储模块未加载', class_lecture_content_empty:'课堂讲义内容为空', data_structure_corrupt:'数据结构损坏：books/papers 不是数组'
@@ -7424,6 +7507,8 @@ generation_failed:'Generation failed', network_api_retry:'Check your network or 
             notification_lecture_sync_title:'Lecture sync complete', notification_lecture_sync_body:'The lecture was synced to the cloud', notification_abstract_sync_title:'Abstract sync complete', notification_abstract_sync_body:'The abstract was synced to the cloud', network_endpoint_cors_error:'Network, endpoint, or CORS configuration error', permission_key_error:'Permission or credential error', bucket_not_found:'Bucket not found',
             local_recording_chunk_corrupt:'Local recording chunk {0} is corrupted', recording_source_size_failed:'Could not verify the recording source size', cloud_recording_manifest_invalid:'The cloud recording manifest is invalid', cloud_recording_chunk_invalid:'Cloud recording chunk {0} is invalid', cloud_recording_chunk_hash_failed:'Cloud recording chunk {0} failed verification', delete_cloud_recording_manifest_failed:'Failed to delete cloud recording manifest: {0}', delete_cloud_recording_chunk_failed:'Failed to delete cloud recording chunk: {0}', delete_legacy_cloud_recording_failed:'Failed to delete legacy cloud recording: {0}',
             confirm_empty_local_overwrite_cloud:'Local data is empty. Overwrite non-empty cloud data?', upload_cancelled:'Upload cancelled', recording_not_fully_saved:'Recording is not fully saved: {0}', cloud_index_repaired:'Cloud index repaired', count_lectures:'{0} lectures', count_abstracts:'{0} abstracts', count_class_materials:'{0} class materials', count_exercise_files:'{0} exercise files', count_note_pages:'{0} note pages', count_note_media:'{0} note media files', confirm_empty_cloud_overwrite_local:'Cloud data is empty. Overwrite local data?', restore_cancelled:'Restore cancelled', restore_notebook_detail:', plus {0} note pages and {1} media files',
+            backup_progress:'Packing… {0}%', backup_ready:'Backup is ready', backup_save_to_files:'Save to Files…', backup_download:'Download', backup_large_hint:'This file is large. Downloading is recommended.', backup_no_space:'Not enough device storage to create the backup', backup_worker_failed:'The backup worker could not start', backup_unreadable_detail:' ({0} unreadable records were left out)',
+            check_update:'Check for Updates', update_current_version:'Current version: {0}', update_available:'A new version is available', update_now:'Update now', update_checking:'Checking for updates…', update_latest:'You have the latest version', update_check_failed:'Update check failed: ', update_applying:'Saving and updating…', update_failed:'Update failed: ', update_with_apk:'Updated together with the APK', update_wait_recording:'Recording in progress. Update after it ends', update_wait_export:'Backup in progress. Update after it finishes', update_wait_generating:'Content is being generated. Update after it finishes', update_wait_sync:'Sync in progress. Update after it finishes',
             backup_file_too_large:'Backup file is too large', compressed_zip_unsupported:'Compressed ZIP entries are not supported', zip_descriptor_unsupported:'ZIP data descriptors are not supported', recording_backup_source_size_invalid:'Invalid recording backup source size: {0}', recording_backup_manifest_invalid:'Invalid recording backup manifest: {0}', recording_backup_chunk_missing:'Backup chunk {1} is missing for recording {0}', recording_backup_length_failed:'Recording backup length verification failed: {0}', unknown_recording_backup_source:'Unknown recording backup source: {0}', legacy_recording_missing:'Legacy recording is missing: {0}', recording_backup_chunk_length_failed:'Recording backup chunk length verification failed: {0}', recording_backup_chunk_missing_simple:'Recording backup chunk is missing: {0}', recording_has_no_backup_data:'Recording has no data to back up: {0}', stop_recording_before_backup:'Stop recording before creating a backup', packing_zip_backup:'Packing ZIP backup…', recording_added_during_export:'Recording added during export',
             export_local_files_detail:' ({0} local files included)', export_missing_recordings_detail:' ({0} supplemental recordings included)', export_failed:'Export failed: ', confirm_import_zip_overwrite:'Importing this ZIP backup will overwrite current data. Continue?', parsing_zip_backup:'Parsing ZIP backup…', backup_missing_metadata:'metadata.json is missing from the backup', missing_recordings_manifest_invalid:'Supplemental recording manifest is invalid', missing_recordings_manifest_invalid_id:'Supplemental recording manifest contains an invalid ID', recording_backup_index_invalid:'Recording backup index is invalid', recording_backup_chunk_invalid:'Backup chunk {1} is invalid for recording {0}', import_complete_files:'Import complete: {0} files restored', import_failed:'Import failed: ',
             indexeddb_unavailable:'IndexedDB is unavailable', transaction_aborted:'Transaction aborted: {0}', unknown_reason:'Unknown reason', recording_transaction_failed:'Recording transaction failed', recording_transaction_aborted:'Recording transaction was aborted', class_file_transaction_failed:'Class file transaction failed', class_file_transaction_aborted:'Class file transaction was aborted', recording_storage_module_not_loaded:'Recording storage module is not loaded', class_lecture_content_empty:'Class lecture content is empty', data_structure_corrupt:'Corrupted data structure: books/papers must be arrays'
@@ -7446,6 +7531,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             notification_lecture_sync_title:'Synchronisation du cours terminée', notification_lecture_sync_body:'Le cours a été synchronisé dans le cloud', notification_abstract_sync_title:'Synchronisation du résumé terminée', notification_abstract_sync_body:'Le résumé a été synchronisé dans le cloud', network_endpoint_cors_error:'Erreur de réseau, d’endpoint ou de configuration CORS', permission_key_error:'Erreur d’autorisation ou d’identifiants', bucket_not_found:'Bucket introuvable',
             local_recording_chunk_corrupt:"Le segment local d’enregistrement {0} est corrompu", recording_source_size_failed:"Impossible de vérifier la taille de l’enregistrement source", cloud_recording_manifest_invalid:"Le manifeste cloud de l’enregistrement est invalide", cloud_recording_chunk_invalid:'Le segment cloud {0} est invalide', cloud_recording_chunk_hash_failed:'Échec de vérification du segment cloud {0}', delete_cloud_recording_manifest_failed:'Échec de suppression du manifeste cloud : {0}', delete_cloud_recording_chunk_failed:'Échec de suppression du segment cloud : {0}', delete_legacy_cloud_recording_failed:"Échec de suppression de l’ancien enregistrement cloud : {0}",
             confirm_empty_local_overwrite_cloud:'Les données locales sont vides. Remplacer les données cloud non vides ?', upload_cancelled:'Envoi annulé', recording_not_fully_saved:"L’enregistrement n’est pas entièrement sauvegardé : {0}", cloud_index_repaired:'Index cloud réparé', count_lectures:'{0} cours', count_abstracts:'{0} résumés', count_class_materials:'{0} supports de cours', count_exercise_files:'{0} fichiers d’exercices', count_note_pages:'{0} pages de notes', count_note_media:'{0} médias de notes', confirm_empty_cloud_overwrite_local:'Les données cloud sont vides. Remplacer les données locales ?', restore_cancelled:'Restauration annulée', restore_notebook_detail:', plus {0} pages de notes et {1} médias',
+            backup_progress:'Création… {0} %', backup_ready:'La sauvegarde est prête', backup_save_to_files:'Enregistrer dans Fichiers…', backup_download:'Télécharger', backup_large_hint:'Fichier volumineux : le téléchargement est recommandé.', backup_no_space:'Espace insuffisant pour créer la sauvegarde', backup_worker_failed:'Impossible de lancer la création de la sauvegarde', backup_unreadable_detail:' ({0} éléments illisibles non inclus)',
+            check_update:'Rechercher des mises à jour', update_current_version:'Version actuelle : {0}', update_available:'Nouvelle version disponible', update_now:'Mettre à jour', update_checking:'Recherche de mises à jour…', update_latest:'Vous avez la dernière version', update_check_failed:'Échec de la recherche : ', update_applying:'Enregistrement et mise à jour…', update_failed:'Échec de la mise à jour : ', update_with_apk:'Mis à jour avec l’APK', update_wait_recording:'Enregistrement audio en cours. Mettez à jour ensuite', update_wait_export:'Sauvegarde en cours. Mettez à jour ensuite', update_wait_generating:'Génération en cours. Mettez à jour ensuite', update_wait_sync:'Synchronisation en cours. Mettez à jour ensuite',
             backup_file_too_large:'Le fichier de sauvegarde est trop volumineux', compressed_zip_unsupported:'Les entrées ZIP compressées ne sont pas prises en charge', zip_descriptor_unsupported:'Les descripteurs de données ZIP ne sont pas pris en charge', recording_backup_source_size_invalid:'Taille de source de sauvegarde invalide : {0}', recording_backup_manifest_invalid:'Manifeste de sauvegarde invalide : {0}', recording_backup_chunk_missing:"Le segment {1} de l’enregistrement {0} manque dans la sauvegarde", recording_backup_length_failed:'Échec de vérification de la longueur de la sauvegarde : {0}', unknown_recording_backup_source:'Source de sauvegarde inconnue : {0}', legacy_recording_missing:'Ancien enregistrement manquant : {0}', recording_backup_chunk_length_failed:'Échec de vérification de la longueur du segment : {0}', recording_backup_chunk_missing_simple:'Segment de sauvegarde manquant : {0}', recording_has_no_backup_data:"L’enregistrement ne contient aucune donnée à sauvegarder : {0}", stop_recording_before_backup:"Arrêtez l’enregistrement avant de créer une sauvegarde", packing_zip_backup:'Création de la sauvegarde ZIP…', recording_added_during_export:'Enregistrement ajouté pendant l’exportation',
             export_local_files_detail:' ({0} fichiers locaux inclus)', export_missing_recordings_detail:' ({0} enregistrements supplémentaires inclus)', export_failed:"Échec de l’exportation : ", confirm_import_zip_overwrite:'Importer cette sauvegarde ZIP remplacera les données actuelles. Continuer ?', parsing_zip_backup:'Analyse de la sauvegarde ZIP…', backup_missing_metadata:'metadata.json manque dans la sauvegarde', missing_recordings_manifest_invalid:'Le manifeste des enregistrements supplémentaires est invalide', missing_recordings_manifest_invalid_id:'Le manifeste contient un identifiant invalide', recording_backup_index_invalid:"L’index de sauvegarde des enregistrements est invalide", recording_backup_chunk_invalid:'Le segment {1} de l’enregistrement {0} est invalide', import_complete_files:'Importation terminée : {0} fichiers restaurés', import_failed:"Échec de l’importation : ",
             indexeddb_unavailable:'IndexedDB est indisponible', transaction_aborted:'Transaction interrompue : {0}', unknown_reason:'Raison inconnue', recording_transaction_failed:"Échec de la transaction d’enregistrement", recording_transaction_aborted:"La transaction d’enregistrement a été interrompue", class_file_transaction_failed:'Échec de la transaction du fichier de cours', class_file_transaction_aborted:'La transaction du fichier de cours a été interrompue', recording_storage_module_not_loaded:"Le module de stockage des enregistrements n’est pas chargé", class_lecture_content_empty:'Le contenu du cours est vide', data_structure_corrupt:'Structure de données corrompue : books/papers doivent être des tableaux'
@@ -7691,6 +7778,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             currentLang = lang;
             localStorage.setItem('mathreader_lang', lang);
             applyI18n();
+            renderAppVersion();
             const aiNameInput = document.getElementById('aiName');
             if (aiNameInput && !appData.settings?.aiName) aiNameInput.value = i18n('ai_assistant');
             updateStorageStatusUI();
@@ -7807,6 +7895,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 try { exFlushCurrentPosition(); } catch (e) {}
                 try { nbFlushPositionSync(); } catch (e) {}
                 try { flushLectureProgressSync(); } catch (e) {}
+                try { if (_draftSaveTimer) { clearTimeout(_draftSaveTimer); _draftSaveTimer = null; saveDraft(); } } catch (e) {}
+                try { if (_lectureDraftSaveTimer) { clearTimeout(_lectureDraftSaveTimer); _lectureDraftSaveTimer = null; saveLectureDraft(); } } catch (e) {}
+                try { flushReaderInk(); } catch (e) {}
+                try { flushBlobSave(); } catch (e) {}
+                try { inkLive.release(); } catch (e) {}
                 try {
                     if (classroomRecordingState?.recorder?.state === 'recording') {
                         classroomRecordingState.recorder.requestData();
@@ -7927,6 +8020,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // ==================== IndexedDB for large files ====================
         let fileDB = null;
         let fileDBReady = false;
+        // 已写入 IndexedDB 的批注、草稿和截图：key → 写入时的内容引用，内容没变就不再重写
+        const savedBlobRefs = new Map();
         
         function initFileDB() {
             return new Promise((resolve, reject) => {
@@ -7975,6 +8070,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
         
         async function saveFileData(id, data) {
+            savedBlobRefs.delete(id);
             if (!await ensureFileDB()) throw new Error(i18n('indexeddb_unavailable'));
             return new Promise((resolve, reject) => {
                 try {
@@ -8051,6 +8147,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
         
         async function deleteFileData(id) {
+            savedBlobRefs.delete(id);
             if (!await ensureFileDB()) return;
             return new Promise((resolve, reject) => {
                 try {
@@ -8575,20 +8672,30 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         function draftCanvasKey(docId) { return 'draft_canvas_' + docId; }
         function screenshotKey(docId) { return 'screenshot_' + docId; }
 
+        // 每条大数据的身份，恢复时据此对应，不依赖下标。每页只有一份手写批注，重写后仍是同一条
+        function annotationBlobId(a) {
+            return a.type === 'drawing' ? `drawing|${a.page}` : `${a.type}|${a.page}|${a.createdAt}`;
+        }
+        const annotationBlobRefs = annotations => annotations.flatMap(a => [a.data, a.canvasData]);
+        const sameBlobRefs = (a, b) => !!a && a.length === b.length && a.every((value, i) => value === b[i]);
+
         // 保存单个文档的标注大数据到 IDB
         async function saveAnnotationBlobsToIDB(docId, annotations) {
             if (!annotations || annotations.length === 0) return;
-            // 提取大数据：{ index -> { data?, canvasData? } }
+            const refs = annotationBlobRefs(annotations);
+            if (sameBlobRefs(savedBlobRefs.get(annoKey(docId)), refs)) return;
+            // 提取大数据：{ index -> { id, data?, canvasData? } }
             const blobs = {};
             annotations.forEach((a, i) => {
                 if (a.data || a.canvasData) {
-                    blobs[i] = {};
+                    blobs[i] = { id: annotationBlobId(a) };
                     if (a.data) blobs[i].data = a.data;
                     if (a.canvasData) blobs[i].canvasData = a.canvasData;
                 }
             });
             if (Object.keys(blobs).length > 0) {
                 await saveFileData(annoKey(docId), JSON.stringify(blobs));
+                savedBlobRefs.set(annoKey(docId), refs);
             }
         }
 
@@ -8599,12 +8706,17 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const raw = await getFileData(annoKey(docId));
                 if (!raw) return;
                 const blobs = JSON.parse(raw);
+                const byId = new Map(Object.values(blobs).filter(blob => blob.id).map(blob => [blob.id, blob]));
+                let unchanged = true;
                 annotations.forEach((a, i) => {
-                    if (blobs[i]) {
-                        if (blobs[i].data && !a.data) a.data = blobs[i].data;
-                        if (blobs[i].canvasData && !a.canvasData) a.canvasData = blobs[i].canvasData;
-                    }
+                    // 旧版记录没有 id，按下标对应
+                    const blob = byId.size ? byId.get(annotationBlobId(a)) : blobs[i];
+                    if (!blob) { if (a.data || a.canvasData) unchanged = false; return; }
+                    if (blob.data && !a.data) a.data = blob.data;
+                    if (blob.canvasData && !a.canvasData) a.canvasData = blob.canvasData;
+                    if (a.data !== blob.data || a.canvasData !== blob.canvasData) unchanged = false;
                 });
+                if (unchanged) savedBlobRefs.set(annoKey(docId), annotationBlobRefs(annotations));
             } catch(e) {
                 console.warn('[restoreAnnotationBlobs] 失败:', docId, e);
             }
@@ -8612,8 +8724,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 保存草稿画布到 IDB
         async function saveDraftCanvasToIDB(docId, canvasDataUrl) {
-            if (!canvasDataUrl) return;
+            if (!canvasDataUrl || savedBlobRefs.get(draftCanvasKey(docId)) === canvasDataUrl) return;
             await saveFileData(draftCanvasKey(docId), canvasDataUrl);
+            savedBlobRefs.set(draftCanvasKey(docId), canvasDataUrl);
         }
 
         // 从 IDB 加载草稿画布
@@ -8623,8 +8736,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 保存截图到 IDB
         async function saveScreenshotToIDB(docId, screenshotData) {
-            if (!screenshotData) return;
+            if (!screenshotData || savedBlobRefs.get(screenshotKey(docId)) === screenshotData) return;
             await saveFileData(screenshotKey(docId), screenshotData);
+            savedBlobRefs.set(screenshotKey(docId), screenshotData);
         }
 
         // 从 IDB 加载截图
@@ -8698,7 +8812,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!doc.screenshot && doc.id) {
                     try {
                         const ss = await getScreenshotFromIDB(doc.id);
-                        if (ss) doc.screenshot = ss;
+                        if (ss) { doc.screenshot = ss; savedBlobRefs.set(screenshotKey(doc.id), ss); }
                     } catch(e) {}
                 }
             }
@@ -8709,7 +8823,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     if (draft && !draft.canvas) {
                         try {
                             const cv = await getDraftCanvasFromIDB(docId);
-                            if (cv) draft.canvas = cv;
+                            if (cv) { draft.canvas = cv; savedBlobRefs.set(draftCanvasKey(docId), cv); }
                         } catch(e) {}
                     }
                 }
@@ -8749,7 +8863,32 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         }
 
-        // saveData 时异步保存标注大数据到 IDB
+        // saveData 之后合并写入：连续书写时最多每 6 秒写一次，同一时间只有一次写入，
+        // 否则每一笔都会在内存里多出一份整本书的批注
+        let blobSaveTimer = null, blobSaveDeadline = 0, blobSaveRunning = null, blobSaveAgain = false;
+        function scheduleBlobSave() {
+            const now = Date.now();
+            if (!blobSaveDeadline) blobSaveDeadline = now + 6000;
+            clearTimeout(blobSaveTimer);
+            blobSaveTimer = setTimeout(flushBlobSave, Math.max(0, Math.min(1500, blobSaveDeadline - now)));
+        }
+        function flushBlobSave() {
+            clearTimeout(blobSaveTimer);
+            blobSaveDeadline = 0;
+            if (blobSaveRunning) { blobSaveAgain = true; return blobSaveRunning; }
+            blobSaveRunning = (async () => {
+                try {
+                    do { blobSaveAgain = false; await saveBlobsToIDB(); } while (blobSaveAgain);
+                } catch (e) {
+                    console.warn('[saveData] blobs 写入 IndexedDB 失败:', e);
+                } finally {
+                    blobSaveRunning = null;
+                }
+            })();
+            return blobSaveRunning;
+        }
+
+        // 把有变化的标注大数据、草稿画布和截图写入 IDB
         async function saveBlobsToIDB() {
             const allDocs = [...(appData.books || []), ...(appData.papers || []), ...(appData.archived || [])];
             for (const doc of allDocs) {
@@ -8912,12 +9051,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 节流备份到 IndexedDB（每 30 秒最多一次）
         let _lastBackupTime = 0;
         let _localBackupCounts = null; // 主备份的核心数据量缓存（null = 尚未读取）
-        function backupAppDataToIDB() {
+        function backupAppDataToIDB(stripped = null) {
             const now = Date.now();
             if (now - _lastBackupTime < 30000) return;
             _lastBackupTime = now;
             // 在 stringify 阶段直接排除大文件字段，避免先复制再删除造成峰值内存翻倍。
-            const toBackup = JSON.parse(JSON.stringify(appData, (key, value) => key === 'data' ? undefined : value));
+            const toBackup = stripped || JSON.parse(JSON.stringify(appData, (key, value) => key === 'data' ? undefined : value));
             toBackup.books.forEach(b => delete b.data);
             toBackup.papers.forEach(p => delete p.data);
             toBackup.archived.forEach(a => delete a.data);
@@ -8991,6 +9130,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         let _exercisesDataSavePromise = Promise.resolve(true);
 
         function saveData() {
+            encodePendingReaderInk();
             // 保存时不包含data字段（大文件数据在IndexedDB）
             // Strip large in-memory data BEFORE JSON.stringify to prevent OOM
             // on devices with limited WebView heap (e.g. Boox e-readers).
@@ -9001,6 +9141,35 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             (appData.books || []).forEach(b => _stash(b, 'data'));
             (appData.papers || []).forEach(p => _stash(p, 'data'));
             (appData.archived || []).forEach(a => _stash(a, 'data'));
+            // 批注图片、草稿画布、截图、讲义正文和习题手写都另存 IndexedDB，先摘下来再复制，
+            // 否则每次保存都要在内存里多复制一份全部手写内容
+            [...(appData.books || []), ...(appData.papers || []), ...(appData.archived || [])].forEach(doc => {
+                ['screenshot', 'aiAbstract', '_abstractCache'].forEach(key => _stash(doc, key));
+                (doc.annotations || []).forEach(a => {
+                    if (a.canvasData) a._hasCanvasData = true;
+                    _stash(a, 'data');
+                    _stash(a, 'canvasData');
+                });
+            });
+            Object.values(appData.drafts || {}).forEach(draft => {
+                if (draft && typeof draft === 'object') _stash(draft, 'canvas');
+            });
+            Object.values(appData.lectures || {}).forEach(lecture => (lecture?.chapters || []).forEach(chapter => {
+                _stash(chapter, 'content');
+                _stash(chapter, '_contentCache');
+            }));
+            const _stashExercise = item => {
+                _stash(item, 'userDrawing');
+                _stash(item, 'userDrawingExtra');
+                (item?.redoDrawings || []).forEach(redo => { _stash(redo, 'drawing'); _stash(redo, 'extra'); });
+            };
+            (appData.exercises?.folders || []).forEach(folder => (folder.tasks || []).forEach(task => {
+                (task.questions || []).forEach(_stashExercise);
+                (task.sourceFiles || []).forEach(file => _stash(file, 'data'));
+            }));
+            Object.values(appData.exercises?.wrongByFolder || {}).forEach(tasks =>
+                (tasks || []).forEach(task => (task.questions || []).forEach(_stashExercise)));
+            Object.values(appData.exercises?.archivedWrong || {}).forEach(items => (items || []).forEach(_stashExercise));
             ['courses', 'seminars'].forEach(listKey => {
                 (appData.classroom?.[listKey] || []).forEach(folder => {
                     (folder.sessions || []).forEach(session => {
@@ -9038,7 +9207,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             // 剔除标注大数据、草稿画布、截图（已迁移到 IndexedDB）
             stripBlobsFromSaveData(toSave);
             // 习题数据完全存入 IndexedDB，不放 localStorage
-            const exercisesToIDB = toSave.exercises ? JSON.parse(JSON.stringify(toSave.exercises)) : null;
+            const exercisesToIDB = toSave.exercises || null;
             delete toSave.exercises;
             if (exercisesToIDB) {
                 // 剔除 userDrawing / sourceFiles.data 等大字段再存 IDB
@@ -9081,11 +9250,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 showToast(i18n('toast_storage_full'));
             }
             // 异步保存标注大数据、草稿画布、截图到 IndexedDB
-            saveBlobsToIDB().catch(e => {
-                console.warn('[saveData] blobs 写入 IndexedDB 失败:', e);
-            });
-            // 异步备份到 IndexedDB（双保险）
-            backupAppDataToIDB();
+            scheduleBlobSave();
+            // 异步备份到 IndexedDB（双保险）；toSave 已剔除全部大数据，直接复用
+            backupAppDataToIDB(toSave);
             return metadataSaved;
         }
 
@@ -9289,18 +9456,551 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
+        // ==================== 手写笔迹：平滑、实时层与清晰画布（全部手写画布共用） ====================
+        // iPad 上的锯齿有三个来源，分别由下面三组函数处理：
+        // 1. Safari 给出的笔坐标可能取整到 CSS 像素，直接连线会走成台阶 → createInkSmoother
+        // 2. 逐段 stroke 会把接头处的抗锯齿边缘反复叠加成硬边 → inkLive 每帧把整笔作为一条路径重画
+        // 3. 画布像素少于屏幕像素，或整页太大只能降分辨率 → inkFitWindow 只为可见区域分配画布
+        const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
+
+        // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身
+        function inkEventPoints(e) {
+            let list = null;
+            try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
+            return list && list.length ? list : [e];
+        }
+
+        // 坐标取整的误差不超过半个像素：在每个采样点 ±half 的方框内求最平滑的曲线，
+        // 台阶被拉直，而笔迹偏离真实落点不会超过取整误差，小字的转角也不会被磨圆。
+        // 只反复松弛最近 INK_SMOOTH_WINDOW 个点，更早的点已经定形。
+        const INK_SMOOTH_WINDOW = 48;
+
+        function createInkSmoother(e) {
+            const raw = [[e.clientX, e.clientY]];
+            const smooth = [[e.clientX, e.clientY]];
+            let half = 0.5;
+            // 整数坐标误差 0.5px，半像素坐标 0.25px，更精细的坐标只留一点余量抑制抖动
+            const roundingError = v => Number.isInteger(v) ? 0.5 : Number.isInteger(v * 2) ? 0.25 : 0.1;
+            const add = (x, y) => { raw.push([x, y]); smooth.push([x, y]); };
+            const relax = passes => {
+                const n = smooth.length;
+                if (n < 4) return;
+                for (let pass = 0; pass < passes; pass++) {
+                    for (let i = Math.max(0, n - INK_SMOOTH_WINDOW); i < n; i++) {
+                        for (let k = 0; k < 2; k++) {
+                            const p = j => smooth[j][k];
+                            // 使二阶差分平方和最小：保持曲率，弯曲处不会内缩；首尾各两点是同一目标的边界形式
+                            const target = i === 0 ? 2 * p(1) - p(2)
+                                : i === n - 1 ? 2 * p(i - 1) - p(i - 2)
+                                : i === 1 ? (2 * p(0) + 4 * p(2) - p(3)) / 5
+                                : i === n - 2 ? (2 * p(n - 1) + 4 * p(i - 1) - p(i - 2)) / 5
+                                : (4 * (p(i - 1) + p(i + 1)) - p(i - 2) - p(i + 2)) / 6;
+                            const value = p(i) + (target - p(i)) * 1.6;
+                            smooth[i][k] = Math.max(raw[i][k] - half, Math.min(raw[i][k] + half, value));
+                        }
+                    }
+                }
+            };
+            return {
+                smooth,
+                // 加入一个采样点；与上一点相距不足 1 像素时忽略并返回 false
+                push(x, y) {
+                    const last = raw[raw.length - 1];
+                    if (!(Math.hypot(x - last[0], y - last[1]) >= 1)) return false;
+                    half = Math.min(half, roundingError(x), roundingError(y));
+                    add(x, y);
+                    relax(4);
+                    return true;
+                },
+                // 补上抬笔时的落点
+                end(x, y) {
+                    const last = raw[raw.length - 1];
+                    if (raw.length === 1 || last[0] !== x || last[1] !== y) add(x, y);
+                    relax(30);   // 末尾几个点松弛次数最少，定稿前补足
+                }
+            };
+        }
+
+        // 用一条路径画完整笔：相邻中点之间走二次曲线。点可以是 [x, y] 或 {x, y}。
+        function inkDrawStroke(ctx, points, { color = '#000000', width = 2, alpha = 1, composite = 'source-over' } = {}) {
+            if (!points || !points.length) return;
+            const [kx, ky] = Array.isArray(points[0]) ? [0, 1] : ['x', 'y'];
+            const first = points[0], last = points[points.length - 1];
+            ctx.save();
+            ctx.globalCompositeOperation = composite;
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = ctx.fillStyle = color;
+            ctx.lineWidth = width;
+            ctx.lineCap = ctx.lineJoin = 'round';
+            ctx.beginPath();
+            if (points.length < 3 && first[kx] === last[kx] && first[ky] === last[ky]) {
+                ctx.arc(first[kx], first[ky], width / 2, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.moveTo(first[kx], first[ky]);
+                for (let i = 1; i < points.length - 1; i++) {
+                    const p = points[i], q = points[i + 1];
+                    ctx.quadraticCurveTo(p[kx], p[ky], (p[kx] + q[kx]) / 2, (p[ky] + q[ky]) / 2);
+                }
+                ctx.lineTo(last[kx], last[ky]);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // 实时层：盖在目标画布可见部分上的透明画布，只画正在写的这一笔，抬笔后由目标画布画定稿。
+        // 全应用共用一张，到第一帧才铺开（BOOX 原生笔整笔瞬间回放，不会用到），停笔一秒后移除。
+        const inkLive = (() => {
+            let layer = null, ctx = null, stroke = null, frame = 0, idleTimer = null;
+            const wipe = () => {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, layer.width, layer.height);
+            };
+            const cover = ({ target, scale }) => {
+                if (!layer) {
+                    layer = document.createElement('canvas');
+                    layer.setAttribute('aria-hidden', 'true');
+                    ctx = layer.getContext('2d');
+                }
+                const rect = target.getBoundingClientRect();
+                const zoom = rect.width / target.offsetWidth || 1;
+                const left = Math.floor(Math.max(0, -rect.left / zoom));
+                const top = Math.floor(Math.max(0, -rect.top / zoom));
+                const width = Math.max(1, Math.ceil(Math.min(target.offsetWidth, (window.innerWidth - rect.left) / zoom)) - left);
+                const height = Math.max(1, Math.ceil(Math.min(target.offsetHeight, (window.innerHeight - rect.top) / zoom)) - top);
+                const k = Math.min(Math.min(window.devicePixelRatio || 1, 3) * zoom,
+                    Math.sqrt(INK_MAX_WINDOW_PIXELS / (width * height)));
+                const pixelW = Math.max(1, Math.round(width * k)), pixelH = Math.max(1, Math.round(height * k));
+                if (layer.width !== pixelW) layer.width = pixelW;
+                if (layer.height !== pixelH) layer.height = pixelH;
+                layer.style.cssText = `display:block;position:absolute;margin:0;pointer-events:none;`
+                    + `left:${target.offsetLeft + left}px;top:${target.offsetTop + top}px;width:${width}px;height:${height}px;`
+                    + `z-index:${getComputedStyle(target).zIndex};`;
+                if (layer.previousSibling !== target) target.after(layer);
+                const origin = target._inkWindow || { x: 0, y: 0 };
+                return [k * scale, 0, 0, k * scale, -(origin.x + left) * k, -(origin.y + top) * k];
+            };
+            const paint = () => {
+                frame = 0;
+                if (!stroke) return;
+                if (!stroke.transform) stroke.transform = cover(stroke);
+                wipe();
+                ctx.setTransform(...stroke.transform);
+                inkDrawStroke(ctx, stroke.tip ? stroke.points.concat([stroke.tip]) : stroke.points, stroke.style);
+            };
+            const release = () => {
+                if (stroke || !layer) return;
+                clearTimeout(idleTimer);
+                layer.remove();
+                layer.width = layer.height = 0;
+            };
+            const end = () => {
+                if (!stroke) return;
+                stroke = null;
+                if (frame) cancelAnimationFrame(frame);
+                frame = 0;
+                if (!layer) return;
+                wipe();
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(release, 1000);
+            };
+            return {
+                // scale：一个笔迹坐标单位对应多少 CSS 像素
+                begin(target, points, style, scale) {
+                    end();
+                    stroke = { target, points, style, scale, tip: null, transform: null };
+                    frame = requestAnimationFrame(paint);
+                },
+                update(tip) {
+                    if (!stroke) return;
+                    stroke.tip = tip;
+                    if (!frame) frame = requestAnimationFrame(paint);
+                },
+                end,
+                release
+            };
+        })();
+
+        // 开始一笔。points 由调用方持有，平滑后的点写入其中；toPoint 把 {clientX, clientY} 换算成笔迹坐标。
+        // 传入 onSegment(from, to) 时不用实时层，由调用方逐段直接绘制（橡皮、低延迟画布）。
+        function beginInkStroke(e, { canvas, points, toPoint, style, scale = 1, onSegment = null }) {
+            const smoother = createInkSmoother(e);
+            // 坐标保留两位小数：足够精确，也不会让保存的笔迹数据成倍变大
+            const round = v => Math.round(v * 100) / 100;
+            const at = (x, y) => {
+                const p = toPoint({ clientX: x, clientY: y });
+                return Array.isArray(p) ? p.map(round) : { x: round(p.x), y: round(p.y) };
+            };
+            let drawn = at(e.clientX, e.clientY);
+            points.push(drawn);
+            // 触控笔点一下也是一笔（小数点、i 上的点）；手指和鼠标点一下仍不落墨
+            let tip = booxReaderIsPen(e) ? [e.clientX, e.clientY] : null;
+            // 把平滑结果写回 points；from 之前的点没有变化
+            const write = from => {
+                for (let i = Math.max(0, from); i < smoother.smooth.length; i++) points[i] = at(...smoother.smooth[i]);
+            };
+            const segmentTo = point => {
+                if (onSegment) onSegment(drawn, point);
+                drawn = point;
+            };
+            if (!onSegment) inkLive.begin(canvas, points, style, scale);
+            return {
+                move(ev) {
+                    const before = points.length;
+                    for (const { clientX: x, clientY: y } of inkEventPoints(ev)) {
+                        if (!isFinite(x) || !isFinite(y)) continue;
+                        tip = [x, y];
+                        if (smoother.push(x, y)) segmentTo(at(x, y));
+                    }
+                    if (smoother.smooth.length > before) write(before - INK_SMOOTH_WINDOW);
+                    if (tip && !onSegment) inkLive.update(at(...tip));
+                },
+                // 抬笔：补到真实落点并撤掉实时层，调用方随后在目标画布上画定稿
+                finish() {
+                    if (tip) {
+                        smoother.end(...tip);
+                        write(points.length - INK_SMOOTH_WINDOW);
+                        segmentTo(points[points.length - 1]);
+                    }
+                    if (!onSegment) inkLive.end();
+                },
+                cancel() {
+                    if (!onSegment) inkLive.end();
+                }
+            };
+        }
+
+        // 把画布铺到内容区（width × height，CSS px）上，像素密度与屏幕一致。
+        // 整页超过像素预算时，画布只覆盖滚动容器里可见的部分和四周的余量，滚出余量后再移动。
+        // 画布被移动或重置时返回 true，调用方需要重绘。画布的父元素必须是内容区本身（定位元素，随 scroller 滚动）。
+        function inkFitWindow(canvas, scroller, width, height, { maxDpr = 3, maxPixels = INK_MAX_WINDOW_PIXELS } = {}) {
+            const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+            width = Math.max(1, Math.round(width));
+            height = Math.max(1, Math.round(height));
+            const old = canvas._inkWindow;
+            const sameContent = old && old.width === width && old.height === height && old.dpr === dpr;
+            let x = 0, y = 0, w = width, h = height;
+            if (!sameContent) inkLive.release();   // 旧尺寸下的实时层会撑大滚动范围
+            if (width * height * dpr * dpr > maxPixels) {
+                const box = canvas.parentElement.getBoundingClientRect();
+                const view = scroller.getBoundingClientRect();
+                const left = view.left - box.left - canvas.parentElement.clientLeft;
+                const top = view.top - box.top - canvas.parentElement.clientTop;
+                const clampX = v => Math.max(0, Math.min(width, v)), clampY = v => Math.max(0, Math.min(height, v));
+                if (sameContent && old.viewW === view.width && old.viewH === view.height
+                        && clampX(left) >= old.x && clampX(left + view.width) <= old.x + old.w
+                        && clampY(top) >= old.y && clampY(top + view.height) <= old.y + old.h) return false;
+                w = Math.max(1, Math.min(width, Math.ceil(view.width * 1.5)));
+                h = Math.max(1, Math.min(height, Math.ceil(view.height * 1.5)));
+                x = Math.round(Math.max(0, Math.min(width - w, left - (w - view.width) / 2)));
+                y = Math.round(Math.max(0, Math.min(height - h, top - (h - view.height) / 2)));
+                canvas._inkWindow = { x, y, w, h, width, height, dpr, viewW: view.width, viewH: view.height };
+            } else {
+                if (sameContent && old.w === width && old.h === height) return false;
+                canvas._inkWindow = { x, y, w, h, width, height, dpr };
+            }
+            const k = Math.min(dpr, Math.sqrt(maxPixels / (w * h)));
+            const pixelW = Math.max(1, Math.round(w * k)), pixelH = Math.max(1, Math.round(h * k));
+            if (canvas.width !== pixelW) canvas.width = pixelW;
+            if (canvas.height !== pixelH) canvas.height = pixelH;
+            canvas.style.position = 'absolute';
+            canvas.style.left = x + 'px';
+            canvas.style.top = y + 'px';
+            canvas.style.width = w + 'px';
+            canvas.style.height = h + 'px';
+            return true;
+        }
+
+        // 界面关闭后立刻归还画布内存：Safari 不会因为画布隐藏或移出页面就及时回收
+        function inkReleaseCanvas(canvas) {
+            inkLive.release();
+            if (!canvas) return;
+            canvas.width = canvas.height = 0;
+            canvas._inkWindow = null;
+        }
+
+        // 取上下文并设好变换：之后直接用笔迹坐标绘制。scaleX/Y 为一个坐标单位对应的 CSS 像素
+        function inkWindowContext(canvas, scaleX = 1, scaleY = scaleX) {
+            const ctx = canvas.getContext('2d');
+            const { x, y, w, h } = canvas._inkWindow;
+            const kx = canvas.width / w, ky = canvas.height / h;
+            ctx.setTransform(kx * scaleX, 0, 0, ky * scaleY, -x * kx, -y * ky);
+            return ctx;
+        }
+
+        function inkClear(ctx) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.restore();
+        }
+
+        // 屏幕坐标 → 内容区 CSS 坐标 [x, y]
+        function inkContentPoint(canvas, ev) {
+            const rect = canvas.getBoundingClientRect();
+            const origin = canvas._inkWindow;
+            return [
+                (ev.clientX - rect.left) * (origin.w / rect.width || 1) + origin.x,
+                (ev.clientY - rect.top) * (origin.h / rect.height || 1) + origin.y
+            ];
+        }
+
+        // 滚动或容器尺寸变化时按帧回调（同一容器只绑定一次）
+        function inkWatchViewport(scroller, callback) {
+            if (!scroller || scroller._inkWatched) return;
+            scroller._inkWatched = true;
+            let frame = 0;
+            const schedule = () => {
+                if (!frame) frame = requestAnimationFrame(() => { frame = 0; callback(); });
+            };
+            scroller.addEventListener('scroll', schedule, { passive: true });
+            if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(scroller);
+        }
+
+        // ---------- 草稿手写画布（阅读草稿与讲义草稿共用） ----------
+        // 笔迹以矢量保存在 PNG 的 data URL 参数里：data:image/png;ink=…;base64,…
+        // 重新打开后仍按屏幕分辨率重画；PNG 部分是 1 倍图，供旧版本和其他设备照常读取。
+        const DRAFT_CANVAS_SIZE = 3000;
+        const DRAFT_INK_PREFIX = 'data:image/png;ink=1_';
+        const DRAFT_PNG_PREFIX = 'data:image/png;base64,';
+
+        // 每笔写成 p|e + 颜色_粗细_坐标（单位 0.1px，首点之后为增量），各项以 ~ 分隔；b 开头的是旧版底图
+        function encodeDraftInk(base, operations) {
+            const items = base ? ['b' + encodeURIComponent(base)] : [];
+            for (const { erase, color, width, points } of operations) {
+                let px = 0, py = 0;
+                const deltas = [];
+                for (const [x, y] of points) {
+                    const nx = Math.round(x * 10), ny = Math.round(y * 10);
+                    deltas.push(nx - px, ny - py);
+                    px = nx; py = ny;
+                }
+                items.push(`${erase ? 'e' : 'p'}${color.slice(1)}_${width}_${deltas.join('.')}`);
+            }
+            return items.join('~');
+        }
+
+        function decodeDraftInk(dataUrl) {
+            if (!dataUrl) return { base: null, operations: [] };
+            if (!dataUrl.startsWith(DRAFT_INK_PREFIX)) return { base: dataUrl, operations: [] };
+            let base = null;
+            const operations = [];
+            for (const item of dataUrl.slice(DRAFT_INK_PREFIX.length, dataUrl.indexOf(';base64,')).split('~')) {
+                if (item[0] === 'b') { base = decodeURIComponent(item.slice(1)); continue; }
+                const [head, width, coords] = item.split('_');
+                if (!coords) continue;
+                const deltas = coords.split('.').map(Number);
+                const points = [];
+                let x = 0, y = 0;
+                for (let i = 0; i + 1 < deltas.length; i += 2) {
+                    x += deltas[i]; y += deltas[i + 1];
+                    points.push([x / 10, y / 10]);
+                }
+                operations.push({ erase: head[0] === 'e', color: '#' + head.slice(1), width: Number(width) || 2, points });
+            }
+            return { base, operations };
+        }
+
+        // mode() 返回 'pen' / 'eraser' / null；penOnly() 为真时手指只滚动不落墨
+        function createDraftInkPad({ canvas, wrapper, mode, penStyle, penOnly, onChange }) {
+            let source = null;          // 当前内容对应的已保存 data URL
+            let base = null, baseImage = null;
+            let operations = [], redoStack = [], undoFloor = 0;
+            let active = null, centered = false;
+            let panning = false, panX = 0, panY = 0;
+
+            // 撑开滚动范围的内容层；画布在其中只覆盖可见部分
+            const content = document.createElement('div');
+            content.style.cssText = `position:relative;width:${DRAFT_CANVAS_SIZE}px;height:${DRAFT_CANVAS_SIZE}px;`;
+            canvas.replaceWith(content);
+            content.appendChild(canvas);
+
+            const styleOf = op => ({ color: op.color, width: op.width, composite: op.erase ? 'destination-out' : 'source-over' });
+            const visibleOperations = () => operations.slice(operations.map(op => !!op.clear).lastIndexOf(true) + 1);
+            const cleared = () => operations.some(op => op.clear);
+            const paint = ctx => {
+                if (baseImage && !cleared()) ctx.drawImage(baseImage, 0, 0);
+                for (const op of visibleOperations()) inkDrawStroke(ctx, op.points, styleOf(op));
+            };
+            const redraw = () => {
+                if (!canvas._inkWindow) return;
+                const ctx = inkWindowContext(canvas);
+                inkClear(ctx);
+                paint(ctx);
+            };
+            const changed = () => { pad.dirty = true; onChange(); };
+
+            const pad = {
+                dirty: false,
+                // 面板可见后调用：定位画布并重绘
+                layout() {
+                    if (!wrapper.clientWidth || !wrapper.clientHeight) return;
+                    if (!centered) {
+                        centered = true;
+                        wrapper.scrollLeft = (DRAFT_CANVAS_SIZE - wrapper.clientWidth) / 2;
+                        wrapper.scrollTop = (DRAFT_CANVAS_SIZE - wrapper.clientHeight) / 2;
+                    }
+                    if (inkFitWindow(canvas, wrapper, DRAFT_CANVAS_SIZE, DRAFT_CANVAS_SIZE)) redraw();
+                },
+                load(dataUrl) {
+                    dataUrl = dataUrl || null;
+                    if (dataUrl === source && !pad.dirty) return;
+                    pad.cancel();
+                    source = dataUrl;
+                    ({ base, operations } = decodeDraftInk(dataUrl));
+                    redoStack = [];
+                    undoFloor = operations.length;
+                    baseImage = null;
+                    pad.dirty = false;
+                    if (base) {
+                        const image = new Image();
+                        const url = base;
+                        image.onload = () => {
+                            if (base !== url) return;
+                            baseImage = image;
+                            redraw();
+                        };
+                        image.src = url;
+                    }
+                    redraw();
+                },
+                toDataURL() {
+                    const list = visibleOperations();
+                    const keptBase = cleared() ? null : base;
+                    // 1 倍图裁到内容的右下边界即可，坐标原点不变
+                    let right = 1, bottom = 1;
+                    if (keptBase && baseImage) { right = baseImage.naturalWidth; bottom = baseImage.naturalHeight; }
+                    for (const op of list) {
+                        if (op.erase) continue;
+                        for (const [x, y] of op.points) {
+                            right = Math.max(right, x + op.width);
+                            bottom = Math.max(bottom, y + op.width);
+                        }
+                    }
+                    const image = document.createElement('canvas');
+                    image.width = Math.min(DRAFT_CANVAS_SIZE, Math.ceil(right));
+                    image.height = Math.min(DRAFT_CANVAS_SIZE, Math.ceil(bottom));
+                    paint(image.getContext('2d'));
+                    const png = image.toDataURL('image/png');
+                    image.width = image.height = 0;
+                    source = DRAFT_INK_PREFIX + encodeDraftInk(keptBase, list) + ';base64,' + png.slice(DRAFT_PNG_PREFIX.length);
+                    pad.dirty = false;
+                    return source;
+                },
+                undo() {
+                    pad.cancel();
+                    if (operations.length <= undoFloor) return;
+                    redoStack.push(operations.pop());
+                    redraw();
+                    changed();
+                },
+                // 面板收起后归还画布内存，下次 layout 会重新分配并重绘
+                release() {
+                    pad.cancel();
+                    inkReleaseCanvas(canvas);
+                },
+                redo() {
+                    pad.cancel();
+                    if (!redoStack.length) return;
+                    operations.push(redoStack.pop());
+                    redraw();
+                    changed();
+                },
+                clear() {
+                    pad.cancel();
+                    operations.push({ clear: true });
+                    redoStack = [];
+                    redraw();
+                    changed();
+                },
+                cancel() {
+                    if (!active) return;
+                    active.pen.cancel();
+                    active = null;
+                    redraw();
+                }
+            };
+
+            canvas.addEventListener('pointerdown', e => {
+                const tool = mode();
+                const isPen = booxReaderIsPen(e);
+                if (!tool || active || !canvas._inkWindow) return;
+                if (!isPen && (penOnly() || panning)) return;
+                // 笔接管先落下的手指平移；原生整笔回放也没有额外 touchstart 可清除此状态
+                panning = false;
+                e.preventDefault();
+                try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+                const erase = tool === 'eraser' || (isPen && (e.button === 5 || !!(e.buttons & 32)));
+                const op = { erase, points: [], ...(erase ? { color: '#000000', width: 20 } : penStyle()) };
+                active = {
+                    id: e.pointerId, isPen, op,
+                    pen: beginInkStroke(e, {
+                        canvas, points: op.points, style: styleOf(op),
+                        toPoint: ev => inkContentPoint(canvas, ev),
+                        onSegment: erase ? (from, to) => inkDrawStroke(inkWindowContext(canvas), [from, to], styleOf(op)) : null
+                    })
+                };
+            });
+            canvas.addEventListener('pointermove', e => {
+                if (!active || e.pointerId !== active.id) return;
+                e.preventDefault();
+                active.pen.move(e);
+            });
+            const finish = e => {
+                if (!active || e.pointerId !== active.id) return;
+                const { op, pen } = active;
+                active = null;
+                pen.finish();
+                if (op.points.length < 2) return;
+                operations.push(op);
+                redoStack = [];
+                redraw();
+                changed();
+            };
+            canvas.addEventListener('pointerup', finish);
+            canvas.addEventListener('pointercancel', finish);
+
+            // 双指平移；Apple Pencil 模式下单指也可平移
+            const fingers = e => {
+                const touches = Array.from(e.touches);
+                if (touches.some(t => t.touchType === 'stylus')) return null;
+                if (touches.length !== 2 && !(penOnly() && touches.length === 1)) return null;
+                return {
+                    x: touches.reduce((n, t) => n + t.clientX, 0) / touches.length,
+                    y: touches.reduce((n, t) => n + t.clientY, 0) / touches.length
+                };
+            };
+            const startPan = e => {
+                panning = false;
+                if (!mode() || (active && active.isPen)) return;
+                const at = fingers(e);
+                if (!at) return;
+                pad.cancel();
+                panning = true;
+                panX = at.x; panY = at.y;
+            };
+            canvas.addEventListener('touchstart', startPan, { passive: true });
+            canvas.addEventListener('touchmove', e => {
+                const at = panning && fingers(e);
+                if (!at) return;
+                wrapper.scrollLeft -= at.x - panX;
+                wrapper.scrollTop -= at.y - panY;
+                panX = at.x; panY = at.y;
+                e.preventDefault();
+            }, { passive: false });
+            canvas.addEventListener('touchend', startPan, { passive: true });
+            canvas.addEventListener('touchcancel', startPan, { passive: true });
+
+            inkWatchViewport(wrapper, () => pad.layout());
+            return pad;
+        }
+
         // ==================== 草稿面板 ====================
         let draftPenEnabled = false;
         let draftEraserEnabled = false;
         let draftPenColor = '#000000';
         let draftPenSize = 2;
-        let draftCanvas = null;
-        let draftCtx = null;
-        let draftDrawing = false;
-        let draftLastX = 0;
-        let draftLastY = 0;
-        let draftHistory = [];
-        let draftHistoryIndex = -1;
+        let draftPad = null;
 
         function toggleDraftPanel() {
             const panel = document.getElementById('draftPanel');
@@ -9319,7 +10019,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             document.getElementById('draftPanel').classList.add('show');
             document.getElementById('draftMiniBar').style.display = 'none';
             loadDraft();
-            initDraftCanvas();
             restoreDraftPenSettings();
         }
 
@@ -9331,6 +10030,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 saveDraft();
             }
             document.getElementById('draftPanel').classList.remove('show');
+            if (draftPad) draftPad.release();
             if (document.body.classList.contains('page2-active')) {
                 document.getElementById('draftMiniBar').style.display = 'block';
             }
@@ -9353,16 +10053,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             wireDraftEditor(editor, saveDraft);
             document.getElementById('draftPanelTitle').textContent = currentDoc.title + i18n('draft_suffix');
             updateDraftInfo();
-            // 重置历史
-            draftHistory = [];
-            draftHistoryIndex = -1;
         }
 
         let _draftSaveTimer = null;
-        let draftCanvasDirty = false;
         function debouncedSaveDraft() {
             if (_draftSaveTimer) clearTimeout(_draftSaveTimer);
-            _draftSaveTimer = setTimeout(() => { saveDraft(); }, 1000);
+            _draftSaveTimer = setTimeout(() => { _draftSaveTimer = null; saveDraft(); }, 1000);
         }
 
         function saveDraft() {
@@ -9372,9 +10068,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const editor = document.getElementById('draftTextarea');
             const html = editor ? editor.innerHTML : '';
             let canvasData = null;
-            if (draftCanvas && draftCanvasDirty) {
-                canvasData = draftCanvas.toDataURL();
-                draftCanvasDirty = false;
+            if (draftPad && draftPad.dirty) {
+                canvasData = draftPad.toDataURL();
             } else if (appData.drafts[currentDoc.id] && appData.drafts[currentDoc.id].canvas) {
                 canvasData = appData.drafts[currentDoc.id].canvas;
             }
@@ -9384,45 +10079,24 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             saveData();
         }
 
-        function saveDraftCanvasState() {
-            if (!draftCanvas || !draftCtx) return;
-            draftCanvasDirty = true;
-            var state = draftCtx.getImageData(0, 0, draftCanvas.width, draftCanvas.height);
-            // 删除当前位置之后的历史
-            draftHistory = draftHistory.slice(0, draftHistoryIndex + 1);
-            draftHistory.push(state);
-            draftHistoryIndex = draftHistory.length - 1;
-            // 限制历史记录数量
-            if (draftHistory.length > 30) {
-                draftHistory.shift();
-                draftHistoryIndex--;
-            }
-        }
+        function draftUndo() { if (draftPad) draftPad.undo(); }
+        function draftRedo() { if (draftPad) draftPad.redo(); }
 
-        function draftUndo() {
-            if (draftHistoryIndex > 0) {
-                draftHistoryIndex--;
-                loadDraftHistoryState(draftHistory[draftHistoryIndex]);
-            } else if (draftHistoryIndex === 0) {
-                draftHistoryIndex = -1;
-                draftCtx.clearRect(0, 0, draftCanvas.width, draftCanvas.height);
-                draftCanvasDirty = true;
-                debouncedSaveDraft();
+        // 草稿画布可见后调用：载入当前文档的笔迹并按可见区域重绘
+        function showDraftInk() {
+            if (!currentDoc) return;
+            if (!draftPad) {
+                draftPad = createDraftInkPad({
+                    canvas: document.getElementById('draftCanvas'),
+                    wrapper: document.getElementById('draftCanvasWrapper'),
+                    mode: () => draftPenEnabled ? 'pen' : draftEraserEnabled ? 'eraser' : null,
+                    penStyle: () => ({ color: draftPenColor, width: draftPenSize * 2 }),
+                    penOnly: () => applePencilMode,
+                    onChange: debouncedSaveDraft
+                });
             }
-        }
-
-        function draftRedo() {
-            if (draftHistoryIndex < draftHistory.length - 1) {
-                draftHistoryIndex++;
-                loadDraftHistoryState(draftHistory[draftHistoryIndex]);
-            }
-        }
-
-        function loadDraftHistoryState(state) {
-            if (!draftCtx || !state) return;
-            draftCtx.putImageData(state, 0, 0);
-            draftCanvasDirty = true;
-            debouncedSaveDraft();
+            draftPad.load(appData.drafts?.[currentDoc.id]?.canvas);
+            draftPad.layout();
         }
 
         function toggleDraftPen() {
@@ -9438,19 +10112,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             saveData();
             
             if (draftPenEnabled) {
-                // 先刷新未保存的画布数据，防止下面 loadDraftCanvasData 用旧数据覆盖
+                // 先刷新未保存的画布数据，防止下面 showDraftInk 用旧数据覆盖
                 if (_draftSaveTimer) {
                     clearTimeout(_draftSaveTimer);
                     _draftSaveTimer = null;
                     saveDraft();
                 }
-                setTimeout(() => {
-                    resizeDraftCanvas();
-                    loadDraftCanvasData();
-                    if (draftHistory.length === 0 && draftCanvas) {
-                        saveDraftCanvasState();
-                    }
-                }, 50);
+                setTimeout(showDraftInk, 50);
             }
         }
 
@@ -9468,19 +10136,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             saveData();
             
             if (draftEraserEnabled) {
-                // 先刷新未保存的画布数据，防止下面 loadDraftCanvasData 用旧数据覆盖
+                // 先刷新未保存的画布数据，防止下面 showDraftInk 用旧数据覆盖
                 if (_draftSaveTimer) {
                     clearTimeout(_draftSaveTimer);
                     _draftSaveTimer = null;
                     saveDraft();
                 }
-                setTimeout(() => {
-                    resizeDraftCanvas();
-                    loadDraftCanvasData();
-                    if (draftHistory.length === 0 && draftCanvas) {
-                        saveDraftCanvasState();
-                    }
-                }, 50);
+                setTimeout(showDraftInk, 50);
             }
         }
 
@@ -9521,10 +10183,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             document.getElementById('draftPenTools').classList.toggle('show', draftPenEnabled);
             
             if (draftPenEnabled) {
-                setTimeout(() => {
-                    resizeDraftCanvas();
-                    loadDraftCanvasData();
-                }, 100);
+                setTimeout(showDraftInk, 100);
             }
         }
 
@@ -9534,205 +10193,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             document.getElementById('draftInfo').textContent = i18n('char_count', charCount);
         }
 
-        function initDraftCanvas() {
-            draftCanvas = document.getElementById('draftCanvas');
-            draftCtx = draftCanvas.getContext('2d');
-            
-            // 绑定事件（只绑定一次）
-            if (!draftCanvas.bindedEvents) {
-                // 使用touch事件以获得更好的移动端支持
-                draftCanvas.addEventListener('touchstart', handleDraftTouchStart, { passive: false });
-                draftCanvas.addEventListener('touchmove', handleDraftTouchMove, { passive: false });
-                draftCanvas.addEventListener('touchend', handleDraftTouchEnd);
-                draftCanvas.addEventListener('mousedown', startDraftDraw);
-                draftCanvas.addEventListener('mousemove', doDraftDraw);
-                draftCanvas.addEventListener('mouseup', endDraftDraw);
-                draftCanvas.addEventListener('mouseleave', endDraftDraw);
-                draftCanvas.bindedEvents = true;
-            }
-        }
-        
-        function resizeDraftCanvas() {
-            if (!draftCanvas) return;
-            const wrapper = document.getElementById('draftCanvasWrapper');
-            if (!wrapper) return;
-            const CANVAS_SIZE = 3000;
-            // 只在首次或尺寸为0时设置大画布
-            if (draftCanvas.width === CANVAS_SIZE && draftCanvas.height === CANVAS_SIZE) return;
-            
-            // 保存当前内容
-            let imageData = null;
-            if (draftCanvas.width > 0 && draftCanvas.height > 0) {
-                try {
-                    imageData = draftCtx.getImageData(0, 0, draftCanvas.width, draftCanvas.height);
-                } catch(e) {}
-            }
-            
-            draftCanvas.width = CANVAS_SIZE;
-            draftCanvas.height = CANVAS_SIZE;
-            
-            // 恢复内容
-            if (imageData) {
-                try {
-                    draftCtx.putImageData(imageData, 0, 0);
-                } catch(e) {}
-            }
-            
-            // 滚动到画布中心
-            const rect = wrapper.getBoundingClientRect();
-            wrapper.scrollLeft = (CANVAS_SIZE - rect.width) / 2;
-            wrapper.scrollTop = (CANVAS_SIZE - rect.height) / 2;
-        }
-        
-        function loadDraftCanvasData() {
-            if (!draftCanvas || !draftCtx || !currentDoc) return;
-            const draftData = appData.drafts?.[currentDoc.id];
-            if (draftData && draftData.canvas) {
-                const img = new Image();
-                img.onload = () => {
-                    draftCtx.drawImage(img, 0, 0);
-                };
-                img.src = draftData.canvas;
-            }
-        }
-        
-        let draftPanActive = false;
-        let draftPanLastX = 0;
-        let draftPanLastY = 0;
-
-        function handleDraftTouchStart(e) {
-            if (!draftPenEnabled && !draftEraserEnabled) return;
-            if (e.touches.length === 2) {
-                // Two-finger pan
-                e.preventDefault();
-                e.stopPropagation();
-                draftDrawing = false;
-                draftPanActive = true;
-                const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-                const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-                draftPanLastX = cx;
-                draftPanLastY = cy;
-                return;
-            }
-            if (e.touches.length !== 1) return;
-            e.preventDefault();
-            const touch = e.touches[0];
-            const rect = draftCanvas.getBoundingClientRect();
-            draftDrawing = true;
-            draftLastX = touch.clientX - rect.left;
-            draftLastY = touch.clientY - rect.top;
-        }
-        
-        function handleDraftTouchMove(e) {
-            if (e.touches.length === 2 && draftPanActive) {
-                e.preventDefault();
-                e.stopPropagation();
-                const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-                const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-                const dx = cx - draftPanLastX;
-                const dy = cy - draftPanLastY;
-                const wrapper = document.getElementById('draftCanvasWrapper');
-                if (wrapper) {
-                    wrapper.scrollLeft -= dx;
-                    wrapper.scrollTop -= dy;
-                }
-                draftPanLastX = cx;
-                draftPanLastY = cy;
-                return;
-            }
-            if (!draftDrawing || (!draftPenEnabled && !draftEraserEnabled)) return;
-            if (e.touches.length !== 1) return;
-            e.preventDefault();
-            const touch = e.touches[0];
-            const rect = draftCanvas.getBoundingClientRect();
-            const x = touch.clientX - rect.left;
-            const y = touch.clientY - rect.top;
-            
-            draftCtx.beginPath();
-            draftCtx.moveTo(draftLastX, draftLastY);
-            draftCtx.lineTo(x, y);
-            
-            if (draftEraserEnabled) {
-                draftCtx.globalCompositeOperation = 'destination-out';
-                draftCtx.strokeStyle = 'rgba(0,0,0,1)';
-                draftCtx.lineWidth = 20;
-            } else {
-                draftCtx.globalCompositeOperation = 'source-over';
-                draftCtx.strokeStyle = draftPenColor;
-                draftCtx.lineWidth = draftPenSize * 2;
-            }
-            draftCtx.lineCap = 'round';
-            draftCtx.lineJoin = 'round';
-            draftCtx.stroke();
-            
-            draftLastX = x;
-            draftLastY = y;
-        }
-        
-        function handleDraftTouchEnd(e) {
-            if (e.touches.length < 2) {
-                draftPanActive = false;
-            }
-            if (draftDrawing) {
-                draftDrawing = false;
-                draftCtx.globalCompositeOperation = 'source-over';
-                saveDraftCanvasState();
-                debouncedSaveDraft();
-            }
-        }
-
-        function startDraftDraw(e) {
-            if (!draftPenEnabled && !draftEraserEnabled) return;
-            e.preventDefault();
-            draftDrawing = true;
-            const rect = draftCanvas.getBoundingClientRect();
-            draftLastX = e.clientX - rect.left;
-            draftLastY = e.clientY - rect.top;
-        }
-
-        function doDraftDraw(e) {
-            if (!draftDrawing || (!draftPenEnabled && !draftEraserEnabled)) return;
-            e.preventDefault();
-            const rect = draftCanvas.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
-            
-            draftCtx.beginPath();
-            draftCtx.moveTo(draftLastX, draftLastY);
-            draftCtx.lineTo(x, y);
-            
-            if (draftEraserEnabled) {
-                draftCtx.globalCompositeOperation = 'destination-out';
-                draftCtx.strokeStyle = 'rgba(0,0,0,1)';
-                draftCtx.lineWidth = 20;
-            } else {
-                draftCtx.globalCompositeOperation = 'source-over';
-                draftCtx.strokeStyle = draftPenColor;
-                draftCtx.lineWidth = draftPenSize * 2;
-            }
-            draftCtx.lineCap = 'round';
-            draftCtx.lineJoin = 'round';
-            draftCtx.stroke();
-            
-            draftLastX = x;
-            draftLastY = y;
-        }
-
-        function endDraftDraw(e) {
-            if (draftDrawing) {
-                draftDrawing = false;
-                draftCtx.globalCompositeOperation = 'source-over';
-                saveDraftCanvasState();
-                debouncedSaveDraft();
-            }
-        }
-
         function clearDraftCanvas() {
-            if (!draftCanvas || !draftCtx) return;
+            if (!draftPad) return;
             if (!confirm(i18n('confirm_delete'))) return;
-            draftCtx.clearRect(0, 0, draftCanvas.width, draftCanvas.height);
-            saveDraftCanvasState();
-            debouncedSaveDraft();
+            draftPad.clear();
         }
 
         // ==================== Rich-text draft helpers ====================
@@ -10574,6 +11038,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             try { return !!window.BooxDownloadNative; } catch (e) { return false; }
         })();
         const READER_MAX_CANVAS_PIXELS = (READER_ANDROID_HOST ? 2 : 4) * 1024 * 1024;
+        // 批注层只在页面有笔迹时才分配像素。离当前页最近的两页按屏幕清晰度，其余页用低密度，
+        // 这样整本书都写满批注时，批注层总内存也不会超过两张清晰画布加几张小画布。
+        const READER_MAX_INK_PIXELS = READER_ANDROID_HOST ? READER_MAX_CANVAS_PIXELS : 8 * 1024 * 1024;
+        const READER_FAR_INK_PIXELS = 2 * 1024 * 1024;
+        const READER_SHARP_INK_PAGES = 2;
         let renderedPages = new Set();
         let pageElements = {};
         let isRenderingAllPages = false;
@@ -10743,6 +11212,53 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             releaseOutsideKeepWindow(container.scrollTop);
         }
 
+        // 限制canvas实际像素，zoom大时降低DPR避免内存爆炸
+        function readerBackingSize(viewport, maxPixels) {
+            let dpr = window.devicePixelRatio || 1;
+            const rawPixels = viewport.width * dpr * viewport.height * dpr;
+            if (rawPixels > maxPixels) {
+                dpr = Math.sqrt(maxPixels / (viewport.width * viewport.height));
+            }
+            let width = Math.max(1, Math.floor(viewport.width * dpr));
+            let height = Math.max(1, Math.floor(viewport.height * dpr));
+            if (width * height > maxPixels) {
+                if (width >= height) {
+                    width = Math.max(1, Math.floor(maxPixels / height));
+                } else {
+                    height = Math.max(1, Math.floor(maxPixels / width));
+                }
+            }
+            return { width, height };
+        }
+
+        // 首次落笔、插图或载入已有批注时才给批注层分配像素；空白页只占 1 像素。
+        // 返回后该页一定是清晰版，可以落笔或保存
+        function allocateReaderInk(state) {
+            state.allocated = true;
+            balanceReaderInk(state);
+        }
+
+        // 按离当前页的远近重新分配像素；focus 为正在书写或保存的页，优先保持清晰
+        function balanceReaderInk(focus = null) {
+            // 另一页正在落笔时只处理 focus，不动正在画的画布
+            const states = !activePenStroke ? [...readerDrawingStates.values()] : focus ? [focus] : [];
+            const distance = state => state === focus ? -1 : Math.abs(state.pageNum - currentPage);
+            states.filter(state => state.allocated)
+                .sort((a, b) => distance(a) - distance(b))
+                .map((state, i) => ({ state, pixels: i < READER_SHARP_INK_PAGES ? READER_MAX_INK_PIXELS : READER_FAR_INK_PIXELS }))
+                .reverse()   // 先缩小远处的页，再放大近处的页，避免同时占用
+                .forEach(({ state, pixels }) => {
+                    const { width, height } = readerBackingSize(state.viewport, pixels);
+                    if (state.canvas.width === width && state.canvas.height === height) return;
+                    encodePendingReaderInk(state.pageNum);   // 缩小前先按清晰版存好
+                    state.canvas.width = width;
+                    state.canvas.height = height;
+                    state.ctx.setTransform(width / Math.max(1, state.viewport.width), 0, 0,
+                        height / Math.max(1, state.viewport.height), 0, 0);
+                    redrawReaderDrawingState(state, false);
+                });
+        }
+
         async function renderSinglePage(pageNum) {
             const pageData = pageElements[pageNum];
             if (!pageData || pageData.rendered) return;
@@ -10766,21 +11282,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             placeholder.style.width = viewport.width + 'px';
             placeholder.style.height = viewport.height + 'px';
 
-            // 限制canvas实际像素，zoom大时降低DPR避免内存爆炸
-            let dpr = window.devicePixelRatio || 1;
-            const rawPixels = viewport.width * dpr * viewport.height * dpr;
-            if (rawPixels > READER_MAX_CANVAS_PIXELS) {
-                dpr = Math.sqrt(READER_MAX_CANVAS_PIXELS / (viewport.width * viewport.height));
-            }
-            let backingWidth = Math.max(1, Math.floor(viewport.width * dpr));
-            let backingHeight = Math.max(1, Math.floor(viewport.height * dpr));
-            if (backingWidth * backingHeight > READER_MAX_CANVAS_PIXELS) {
-                if (backingWidth >= backingHeight) {
-                    backingWidth = Math.max(1, Math.floor(READER_MAX_CANVAS_PIXELS / backingHeight));
-                } else {
-                    backingHeight = Math.max(1, Math.floor(READER_MAX_CANVAS_PIXELS / backingWidth));
-                }
-            }
+            const { width: backingWidth, height: backingHeight } = readerBackingSize(viewport, READER_MAX_CANVAS_PIXELS);
             const outputScaleX = backingWidth / Math.max(1, viewport.width);
             const outputScaleY = backingHeight / Math.max(1, viewport.height);
 
@@ -10826,8 +11328,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const annoCanvas = document.createElement('canvas');
             annoCanvas.className = 'annotation-canvas';
             annoCanvas.dataset.pageNum = pageNum;
-            annoCanvas.width = backingWidth;
-            annoCanvas.height = backingHeight;
+            annoCanvas.width = 1;
+            annoCanvas.height = 1;
             annoCanvas.style.width = viewport.width + 'px';
             annoCanvas.style.height = viewport.height + 'px';
             annoCanvas.style.pointerEvents = penMode ? 'auto' : 'none';
@@ -10840,7 +11342,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 canvas.height = 0;
                 throw new Error('Unable to allocate annotation canvas context');
             }
-            annoCtx.scale(outputScaleX, outputScaleY);
 
             // 保存引用到 pageData 供其他模块使用
             pageData.annoCanvas = annoCanvas;
@@ -10851,6 +11352,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             // 恢复该页的绘图数据
             const pageDrawing = getDocAnnotation(currentDoc.id, pageNum, 'drawing');
             if (pageDrawing) {
+                allocateReaderInk(drawingState);
                 drawingState.baseReady = false;
                 const img = new Image();
                 drawingState.baseLoader = img;
@@ -10929,6 +11431,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (pageNum === currentPage || (activePenStroke && activePenStroke.pageNum === pageNum)) return;
             const drawingState = readerDrawingStates.get(pageNum);
             if (drawingState && drawingState.pendingSave) return;
+            flushReaderInk();
 
             const placeholder = pageData.placeholder;
             placeholder.querySelectorAll('canvas').forEach(canvas => {
@@ -10955,6 +11458,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function releaseAllReaderCanvases() {
+            flushReaderInk();
             Object.values(pageElements || {}).forEach(pageData => {
                 if (!pageData || !pageData.placeholder) return;
                 if (pageData.renderCanvas) {
@@ -10978,6 +11482,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 canvas,
                 ctx,
                 viewport,
+                allocated: false,
                 baseImage: null,
                 baseLoader: null,
                 baseReady: true,
@@ -11004,17 +11509,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             const points = operation.points || [];
             if (points.length < 2) return;
-            ctx.save();
-            ctx.globalCompositeOperation = operation.composite || 'source-over';
-            ctx.strokeStyle = operation.color || '#000000';
-            ctx.lineWidth = operation.width || 1;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            ctx.moveTo(points[0].x, points[0].y);
-            for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
-            ctx.stroke();
-            ctx.restore();
+            inkDrawStroke(ctx, points, operation);
         }
 
         function redrawReaderDrawingState(state, includeActive) {
@@ -11025,6 +11520,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
             ctx.restore();
             if (state.baseImage) {
+                ctx.imageSmoothingQuality = 'high';
                 ctx.drawImage(state.baseImage, 0, 0, state.viewport.width, state.viewport.height);
             }
             state.operations.forEach(operation => drawReaderOperation(state, operation));
@@ -11105,21 +11601,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             updateUndoRedoButtons();
         }
 
-        function drawReaderOperationSegment(state, operation, from, to) {
-            const ctx = state.ctx;
-            ctx.save();
-            ctx.globalCompositeOperation = operation.composite;
-            ctx.strokeStyle = operation.color;
-            ctx.lineWidth = operation.width;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            ctx.moveTo(from.x, from.y);
-            ctx.lineTo(to.x, to.y);
-            ctx.stroke();
-            ctx.restore();
-        }
-
         // 模块级：当前正在进行的画笔绘制（若有），用于被多指手势抢占时回滚已画内容
         let activePenStroke = null; // { pageNum, annoCanvas, annoCtx, cancel: () => void }
 
@@ -11134,6 +11615,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         function attachPenInteraction(annoCanvas, annoCtx, pageNum, viewport, drawingState) {
             let drawing = false;
             let activePointerId = -1;
+            let inkPen = null;
 
             function pointerToCanvasXY(e) {
                 const rect = annoCanvas.getBoundingClientRect();
@@ -11148,6 +11630,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!drawing) return;
                 drawing = false;
                 activePointerId = -1;
+                inkPen.cancel();
                 drawingState.activeOperation = null;
                 redrawReaderDrawingState(drawingState, false);
                 if (activePenStroke && activePenStroke.pageNum === pageNum) activePenStroke = null;
@@ -11157,6 +11640,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!drawing) return;
                 drawing = false;
                 activePointerId = -1;
+                inkPen.finish();
                 const operation = drawingState.activeOperation;
                 drawingState.activeOperation = null;
                 if (activePenStroke && activePenStroke.pageNum === pageNum) activePenStroke = null;
@@ -11165,6 +11649,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     return;
                 }
                 drawingState.operations.push(operation);
+                // 橡皮已逐段擦过，画笔此时才把整笔画到批注层
+                if (operation.composite === 'source-over') drawReaderOperation(drawingState, operation);
                 strokeHistory.push({ pageNum, operation });
                 if (strokeHistory.length > READER_INK_HISTORY_MAX) strokeHistory.shift();
                 redoHistory = [];
@@ -11198,14 +11684,19 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 drawing = true;
                 currentAnnoCanvas = annoCanvas;
                 currentAnnoCtx = annoCtx;
-                const p = pointerToCanvasXY(e);
-                drawingState.activeOperation = {
+                allocateReaderInk(drawingState);
+                const operation = {
                     type: 'stroke',
                     composite: readerEraserMode ? 'destination-out' : 'source-over',
                     color: readerEraserMode ? 'rgba(0,0,0,1)' : penColor,
                     width: readerEraserMode ? Math.max(penSize * 6, 16) : penSize,
-                    points: [p]
+                    points: []
                 };
+                drawingState.activeOperation = operation;
+                inkPen = beginInkStroke(e, {
+                    canvas: annoCanvas, points: operation.points, toPoint: pointerToCanvasXY, style: operation,
+                    onSegment: readerEraserMode ? (from, to) => inkDrawStroke(annoCtx, [from, to], operation) : null
+                });
                 activePenStroke = { pageNum, annoCanvas, annoCtx, cancel: cancelCurrentStroke };
             });
 
@@ -11215,18 +11706,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     return;
                 }
                 if (!penMode || !drawing || e.pointerId !== activePointerId) return;
-                const operation = drawingState.activeOperation;
-                if (!operation) return;
-                let events = null;
-                try { events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
-                if (!events || !events.length) events = [e];
-                for (const eventPoint of events) {
-                    const point = pointerToCanvasXY(eventPoint);
-                    const previous = operation.points[operation.points.length - 1];
-                    if (point.x === previous.x && point.y === previous.y) continue;
-                    operation.points.push(point);
-                    drawReaderOperationSegment(drawingState, operation, previous, point);
-                }
+                inkPen.move(e);
                 e.preventDefault();
             });
 
@@ -11473,6 +11953,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
             if (newCurrentPage !== currentPage) {
                 currentPage = newCurrentPage;
+                balanceReaderInk();
                 document.getElementById('pageInfo').textContent = `${currentPage} / ${totalPages}`;
                 
                 // 恢复阅读进度期间不要把当前滚动位置覆盖写回 doc.currentPage
@@ -11673,10 +12154,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const doc = ensureDocAnnotations(docId);
             if (!doc) return;
             // Remove old drawing for this page (only keep latest)
-            if (type === 'drawing') {
-                doc.annotations = doc.annotations.filter(a => !(a.page === page && a.type === 'drawing'));
-            }
-            doc.annotations.push({ page, type, data, createdAt: new Date().toISOString() });
+            const entry = { page, type, data, createdAt: new Date().toISOString() };
+            // 原位替换：IndexedDB 里的大数据按下标对应，顺序不变才不会错位
+            const index = type === 'drawing' ? doc.annotations.findIndex(a => a.page === page && a.type === 'drawing') : -1;
+            if (index >= 0) doc.annotations[index] = entry;
+            else doc.annotations.push(entry);
             doc.annotationsUpdatedAt = Date.now();
         }
 
@@ -11724,9 +12206,45 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 drawingState.pendingSave = true;
                 return;
             }
-            const dataUrl = annoCanvas.toDataURL('image/png');
-            setDocAnnotation(currentDoc.id, pageNum, 'drawing', dataUrl);
-            saveData();
+            const pending = readerInkSaves.get(pageNum);
+            if (pending) clearTimeout(pending.timer);
+            readerInkSaves.set(pageNum, {
+                docId: currentDoc.id,
+                canvas: annoCanvas,
+                timer: setTimeout(() => saveReaderInkWhenIdle(pageNum), 800)
+            });
+        }
+
+        // 整页编码 PNG 要复制一遍全部像素，所以等停笔再做，连续书写只编码一次。
+        // 翻页、切换文档、同步、导出和退到后台之前都会先调用 flushReaderInk。
+        const readerInkSaves = new Map();   // pageNum → { docId, canvas, timer }
+
+        function saveReaderInkWhenIdle(pageNum) {
+            const pending = readerInkSaves.get(pageNum);
+            if (!pending) return;
+            if (activePenStroke) {
+                pending.timer = setTimeout(() => saveReaderInkWhenIdle(pageNum), 800);
+                return;
+            }
+            flushReaderInk();
+        }
+
+        // 把等待保存的批注写入文档对象；不传页码时处理全部。返回是否有更新
+        function encodePendingReaderInk(onlyPage = null) {
+            let changed = false;
+            for (const [pageNum, { docId, canvas, timer }] of [...readerInkSaves]) {
+                if (onlyPage !== null && pageNum !== onlyPage) continue;
+                clearTimeout(timer);
+                readerInkSaves.delete(pageNum);
+                if (canvas.width <= 1) continue;
+                setDocAnnotation(docId, pageNum, 'drawing', canvas.toDataURL('image/png'));
+                changed = true;
+            }
+            return changed;
+        }
+
+        function flushReaderInk() {
+            if (encodePendingReaderInk()) saveData();
         }
 
         // 旧接口，作用于 currentAnnoCanvas（保持兼容，用在导出等路径）
@@ -11754,6 +12272,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             state.operations.splice(operationIndex, 1);
             redoHistory.push(entry);
+            allocateReaderInk(state);
             redrawReaderDrawingState(state, false);
             if (entry.pageNum !== currentPage) scrollToPage(entry.pageNum);
             updateUndoRedoButtons();
@@ -11770,6 +12289,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             state.operations.push(entry.operation);
             strokeHistory.push(entry);
+            allocateReaderInk(state);
             redrawReaderDrawingState(state, false);
             if (entry.pageNum !== currentPage) scrollToPage(entry.pageNum);
             updateUndoRedoButtons();
@@ -11858,6 +12378,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     const x = (canvasCssWidth - targetW) / 2;
                     const y = (canvasCssHeight - targetH) / 2;
                     const operation = { type: 'image', image: img, x, y, width: targetW, height: targetH };
+                    allocateReaderInk(state);
                     state.operations.push(operation);
                     drawReaderOperation(state, operation);
                     strokeHistory.push({ pageNum, operation });
@@ -16004,6 +16525,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 清理doc对象用于同步：去掉data、chatHistory中去掉screenshot并限制30条
         function cleanDocForSync(doc) {
+            flushReaderInk();
             const cleaned = { ...doc, data: undefined };
             delete cleaned.aiAbstract;
             delete cleaned._abstractCache;
@@ -18788,62 +19310,124 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         // ==================== Data Management ====================
-        function dataZipCrc32(bytes) {
-            if (!dataZipCrc32.table) {
-                dataZipCrc32.table = Array.from({ length: 256 }, (_, n) => {
-                    let c = n;
-                    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-                    return c >>> 0;
-                });
-            }
-            let crc = 0 ^ -1;
-            for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ dataZipCrc32.table[(crc ^ bytes[i]) & 0xff];
-            return (crc ^ -1) >>> 0;
+        const BACKUP_DIRECTORY = 'math-reader-backup';
+        let backupExportRunning = false;
+
+        // 打包线程的调用接口，见 backup-worker.js
+        function openBackupWorker(onProgress) {
+            const worker = new Worker('backup-worker.js');
+            const waiting = new Map();
+            let nextId = 0;
+            const fail = error => {
+                waiting.forEach(({ reject }) => reject(error));
+                waiting.clear();
+            };
+            worker.onmessage = ({ data }) => {
+                if (data.progress !== undefined) { onProgress(data.progress); return; }
+                const call = waiting.get(data.id);
+                waiting.delete(data.id);
+                if (!data.error) call.resolve(data.result);
+                else if (data.error.message === 'ZIP_TOO_LARGE') call.reject(new Error(i18n('backup_file_too_large')));
+                else if (data.error.name === 'QuotaExceededError') call.reject(new Error(i18n('backup_no_space')));
+                else call.reject(new Error(data.error.message || data.error.name));
+            };
+            worker.onerror = event => fail(new Error(event.message || i18n('backup_worker_failed')));
+            return {
+                call: (operation, args) => new Promise((resolve, reject) => {
+                    waiting.set(++nextId, { resolve, reject });
+                    worker.postMessage({ id: nextId, operation, args });
+                }),
+                close: () => worker.terminate()
+            };
         }
-        async function dataZipCrc32Blob(blob) {
-            if (!dataZipCrc32.table) dataZipCrc32(new Uint8Array(0));
-            let crc = 0 ^ -1;
-            const step = 4 * 1024 * 1024;
-            for (let offset = 0; offset < blob.size; offset += step) {
-                const bytes = new Uint8Array(await blob.slice(offset, Math.min(blob.size, offset + step)).arrayBuffer());
-                for (let i = 0; i < bytes.length; i++) {
-                    crc = (crc >>> 8) ^ dataZipCrc32.table[(crc ^ bytes[i]) & 0xff];
+
+        // 把对象拆成小段 JSON 依次产出，拼起来与 JSON.stringify 的结果相同，避免在内存里形成一整份大字符串
+        function* backupJsonParts(value) {
+            const children = Array.isArray(value) ? value.map(item => [null, item])
+                : Object.entries(value).filter(([, item]) => item !== undefined);
+            yield Array.isArray(value) ? '[' : '{';
+            let separator = '';
+            for (const [key, item] of children) {
+                const prefix = separator + (key === null ? '' : JSON.stringify(key) + ':');
+                separator = ',';
+                const nested = item && typeof item === 'object' && typeof item.toJSON !== 'function';
+                if (nested && (BACKUP_SPLIT_KEYS.has(key) || (key === null && item.annotations))) {
+                    yield prefix;
+                    yield* backupJsonParts(item);
+                } else {
+                    yield prefix + (JSON.stringify(item) ?? 'null');
                 }
             }
-            return (crc ^ -1) >>> 0;
+            yield Array.isArray(value) ? ']' : '}';
         }
-        function dataZipU16(n) { return [n & 255, (n >>> 8) & 255]; }
-        function dataZipU32(n) { return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]; }
-        function dataZipDosDate(d = new Date()) {
-            return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() };
+        // 体积可能很大的字段：逐本书、逐条批注、逐份草稿单独输出
+        const BACKUP_SPLIT_KEYS = new Set(['books', 'papers', 'archived', 'annotations', 'drafts', 'lectures', 'lectureDrafts',
+            'lectureDrawings', 'lectureStrokesData', 'notes', 'notebooks']);
+
+        async function backupDirectory(create) {
+            const root = await navigator.storage.getDirectory();
+            return root.getDirectoryHandle(BACKUP_DIRECTORY, { create });
         }
-        function dataZipEncode(value) {
-            if (value instanceof Uint8Array) return value;
-            if (value instanceof ArrayBuffer) return new Uint8Array(value);
-            return new TextEncoder().encode(String(value ?? ''));
+
+        // 上次导出的 ZIP 已经交给系统，启动和再次导出时清掉
+        async function clearBackupFiles() {
+            if (backupExportRunning || !navigator.storage?.getDirectory) return;
+            try {
+                const root = await navigator.storage.getDirectory();
+                await root.removeEntry(BACKUP_DIRECTORY, { recursive: true });
+            } catch (e) {}   // 没有残留
         }
-        async function dataZipCreate(files) {
-            const chunks = [], central = [];
-            let offset = 0;
-            const dt = dataZipDosDate();
-            for (const f of files) {
-                const name = new TextEncoder().encode(f.name);
-                const data = f.data instanceof Blob ? f.data : dataZipEncode(f.data);
-                const size = data instanceof Blob ? data.size : data.length;
-                if (size > 0xffffffff) throw new Error(i18n('backup_file_too_large'));
-                const crc = data instanceof Blob ? await dataZipCrc32Blob(data) : dataZipCrc32(data);
-                const local = new Uint8Array([0x50,0x4b,3,4, ...dataZipU16(20), ...dataZipU16(0x0800), ...dataZipU16(0), ...dataZipU16(dt.time), ...dataZipU16(dt.date), ...dataZipU32(crc), ...dataZipU32(size), ...dataZipU32(size), ...dataZipU16(name.length), 0,0, ...name]);
-                chunks.push(local, data);
-                central.push({ name, crc, size, offset });
-                offset += local.length + size;
+
+        function isAppleMobile() {
+            return /iP(ad|hone|od)/.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        }
+
+        let backupReady = null;   // { file, url, detail }
+
+        function downloadBackupFile() {
+            if (!backupReady) return;
+            const a = document.createElement('a');
+            a.href = backupReady.url;
+            a.download = backupReady.file.name;
+            a.click();
+        }
+
+        // iPad 的分享菜单要求由点击直接触发，所以打包完成后再让用户点一次
+        async function shareBackupFile() {
+            if (!backupReady) return;
+            try {
+                await navigator.share({ files: [backupReady.file] });
+                closeBackupDialog();
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                console.warn('[backup] 分享失败，改为下载:', error);
+                downloadBackupFile();
             }
-            const centralStart = offset;
-            for (const c of central) {
-                const hdr = new Uint8Array([0x50,0x4b,1,2, ...dataZipU16(20), ...dataZipU16(20), ...dataZipU16(0x0800), ...dataZipU16(0), ...dataZipU16(dt.time), ...dataZipU16(dt.date), ...dataZipU32(c.crc), ...dataZipU32(c.size), ...dataZipU32(c.size), ...dataZipU16(c.name.length), 0,0, 0,0, 0,0, 0,0,0,0, ...dataZipU32(c.offset), ...c.name]);
-                chunks.push(hdr); offset += hdr.length;
+        }
+
+        function closeBackupDialog() {
+            hideModal('backupSaveModal');
+        }
+
+        function deliverBackupFile(file, detail) {
+            if (backupReady) URL.revokeObjectURL(backupReady.url);
+            backupReady = { file, url: URL.createObjectURL(file) };
+            if (!isAppleMobile()) {
+                downloadBackupFile();
+                showToast(i18n('toast_export_success') + detail);
+                return;
             }
-            chunks.push(new Uint8Array([0x50,0x4b,5,6, 0,0, 0,0, ...dataZipU16(central.length), ...dataZipU16(central.length), ...dataZipU32(offset - centralStart), ...dataZipU32(centralStart), 0,0]));
-            return new Blob(chunks, { type: 'application/zip' });
+            const megabytes = file.size / 1048576;
+            document.getElementById('backupSaveInfo').textContent =
+                `${file.name}（${megabytes < 1 ? '<1' : Math.round(megabytes)} MB）${detail}`;
+            // 系统分享会把整个文件读进内存，大文件优先走下载
+            const canShare = !!navigator.canShare?.({ files: [file] });
+            const large = megabytes > 200;
+            document.getElementById('backupShareBtn').style.display = canShare ? '' : 'none';
+            document.getElementById('backupSaveActions').classList.toggle('prefer-download', large || !canShare);
+            document.getElementById('backupSaveHint').style.display = large && canShare ? '' : 'none';
+            showModal('backupSaveModal');
         }
         function dataZipReadU16(v, p) { return v.getUint16(p, true); }
         function dataZipReadU32(v, p) { return v.getUint32(p, true); }
@@ -19027,13 +19611,21 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         async function exportData() {
+            if (backupExportRunning) { showToast(i18n('packing_zip_backup')); return; }
+            let worker = null;
             try {
                 if (classroomRecordingState) {
                     throw new Error(i18n('stop_recording_before_backup'));
                 }
+                await clearBackupFiles();
+                backupExportRunning = true;
+                const progress = document.getElementById('exportDataDesc');
+                const showProgress = ratio => { progress.textContent = i18n('backup_progress', Math.round(ratio * 100)); };
+                showProgress(0);
                 showToast(i18n('packing_zip_backup'));
                 if (typeof saveExercisesToIDB === 'function') await saveExercisesToIDB();
-                backupAppDataToIDB();
+                flushReaderInk();
+                await flushBlobSave();
 
                 // Resolve and validate every recording before snapshotting IndexedDB.
                 // Metadata and recording bytes intentionally live in different stores,
@@ -19130,7 +19722,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const exportedMissingRecordings = missingRecordings.filter(item =>
                     currentRecordingIds.has(item.id));
 
-                const metadata = JSON.parse(JSON.stringify({
+                // 浅拷贝即可：只有 classroom 会在下面被改动，而它已经是独立副本
+                const metadata = {
                     ...appData,
                     books: (appData.books || []).map(b => cleanDocForSync(b)),
                     papers: (appData.papers || []).map(p => cleanDocForSync(p)),
@@ -19140,7 +19733,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     exercises: stripExercisesData(appData.exercises),
                     exportedAt: new Date().toISOString(),
                     exportFormat: 'math-reader-full-zip-v2'
-                }));
+                };
                 delete metadata.exportWarnings;
                 for (const listKey of ['courses', 'seminars']) {
                     for (const folder of (metadata.classroom?.[listKey] || [])) {
@@ -19175,7 +19768,19 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }))
                     };
                 }
-                const files = [{ name: 'metadata.json', data: JSON.stringify(metadata, null, 2) }];
+                worker = openBackupWorker(showProgress);
+                const fileName = 'math-reader-full-export-' + new Date().toISOString().slice(0, 10) + '.zip';
+                const { onDisk } = await worker.call('open', { directory: BACKUP_DIRECTORY, fileName });
+                await worker.call('begin', { name: 'metadata.json' });
+                let text = '';
+                for (const part of backupJsonParts(metadata)) {
+                    text += part;
+                    if (text.length < 262144) continue;
+                    await worker.call('text', { text });
+                    text = '';
+                }
+                if (text) await worker.call('text', { text });
+                await worker.call('end');
                 const verifiedIdbData = new Map();
                 for (const prepared of exportedRecordings) {
                     for (const entry of (prepared.idbEntries || [])) {
@@ -19192,34 +19797,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     .filter(key => verifiedIdbData.has(key) || typeof key !== 'string' ||
                         (!key.startsWith(recordingManifestPrefix) &&
                          !key.startsWith(recordingChunkPrefix)));
-                const idbIndex = [];
-                let fileIndex = 0;
-                for (const key of keys) {
-                    const data = verifiedIdbData.has(key)
-                        ? verifiedIdbData.get(key)
-                        : await getFileData(key).catch(() => null);
-                    if (data === null || data === undefined) continue;
-                    const base = 'idb/data/' + String(fileIndex++).padStart(8, '0');
-                    if (data instanceof Blob) {
-                        const path = base + '.bin';
-                        files.push({ name: path, data });
-                        idbIndex.push({ id: key, path, kind: 'blob', mime: data.type || 'application/octet-stream', size: data.size });
-                    } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-                        const path = base + '.bin';
-                        const blob = new Blob([data], { type: 'application/octet-stream' });
-                        files.push({ name: path, data: blob });
-                        idbIndex.push({ id: key, path, kind: 'blob', mime: blob.type, size: blob.size });
-                    } else if (typeof data === 'string') {
-                        const path = base + '.txt';
-                        files.push({ name: path, data });
-                        idbIndex.push({ id: key, path, kind: 'string' });
-                    } else {
-                        const path = base + '.json';
-                        files.push({ name: path, data: JSON.stringify(data) });
-                        idbIndex.push({ id: key, path, kind: 'json' });
-                    }
-                }
-                files.push({ name: 'idb/index.json', data: JSON.stringify(idbIndex) });
+                // 正文由打包线程逐条读取写入，不经过页面内存
+                const { unreadable } = await worker.call('records', {
+                    items: keys.map(key => verifiedIdbData.has(key) ? { key, value: verifiedIdbData.get(key) } : { key })
+                });
+                if (unreadable.length) console.warn('[backup] 以下记录无法读取，未包含在备份中:', unreadable);
 
                 // Native, legacy, and known-incomplete IDB sources use bounded,
                 // hashed portable entries. Only fully verified IDB journals stay in
@@ -19240,16 +19822,16 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     };
                     for (const chunk of prepared.chunks) {
                         const path = 'recordings/data/' + String(portableIndex++).padStart(8, '0') + '.bin';
-                        files.push({ name: path, data: chunk.data });
+                        await worker.call('file', { name: path, data: chunk.data });
                         item.chunks.push({ path, size: chunk.size, sha256: chunk.sha256 });
                     }
                     portableRecordings.push(item);
                 }
                 if (portableRecordings.length) {
-                    files.push({ name: 'recordings/index.json', data: JSON.stringify(portableRecordings) });
+                    await worker.call('file', { name: 'recordings/index.json', data: JSON.stringify(portableRecordings) });
                 }
                 if (exportedMissingRecordings.length) {
-                    files.push({
+                    await worker.call('file', {
                         name: 'recordings/missing.json',
                         data: JSON.stringify({
                             format: 'math-reader-missing-recordings-v1',
@@ -19258,20 +19840,22 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }, null, 2)
                     });
                 }
-                const blob = await dataZipCreate(files);
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'math-reader-full-export-' + new Date().toISOString().slice(0,10) + '.zip';
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 30000);
-                showToast(i18n('toast_export_success') + i18n('export_local_files_detail', files.length - 1) +
+                const { count, blob } = await worker.call('finish');
+                const file = onDisk
+                    ? await (await (await backupDirectory(false)).getFileHandle(fileName)).getFile()
+                    : new File([blob], fileName, { type: 'application/zip' });
+                deliverBackupFile(file, i18n('export_local_files_detail', count - 1) +
                     (exportedMissingRecordings.length
                         ? i18n('export_missing_recordings_detail', exportedMissingRecordings.length)
-                        : ''));
+                        : '') +
+                    (unreadable.length ? i18n('backup_unreadable_detail', unreadable.length) : ''));
             } catch (err) {
                 console.error('导出 ZIP 失败:', err);
                 showToast(i18n('export_failed') + err.message);
+            } finally {
+                if (worker) worker.close();
+                backupExportRunning = false;
+                document.getElementById('exportDataDesc').textContent = i18n('export_data_desc');
             }
         }
 
@@ -22638,8 +23222,12 @@ ${i18n('prompt_lecture_gen')}`;
         let lecturePenSize = 2;
         let lecturePenEraser = false;
         let lecturePenDrawing = false;
-        let lecturePenLastX = 0;
-        let lecturePenLastY = 0;
+        let lectureInkPen = null;
+        let lectureInkCanvas = null;
+        // 笔迹坐标系的尺寸（画布初始化时正文的 scrollWidth × scrollHeight）
+        let lectureInkSize = { w: 1, h: 1 };
+        // 只有整页图片、没有笔画数据的旧讲义笔迹，作为底图保留
+        let lectureInkBase = null;         // { data, image }
         let lecturePenCtx = null;
         // 讲义画笔撤销/重做
         let lectureStrokeHistory = [];
@@ -22725,19 +23313,59 @@ ${i18n('prompt_lecture_gen')}`;
             applyLectureInputMode();
         }
 
+        // 量正文尺寸时先把画布移出布局，避免旧位置上的画布撑大 scrollHeight
+        function measureLectureInk(canvas) {
+            const body = canvas.parentElement;
+            inkLive.release();
+            canvas.style.display = 'none';
+            const size = { w: Math.max(1, body.scrollWidth), h: Math.max(1, body.scrollHeight) };
+            canvas.style.display = '';
+            return size;
+        }
+
+        // 画布只覆盖可见部分，滚动时跟着移动；返回 true 表示需要重绘
+        function fitLectureInk(canvas) {
+            const body = canvas.parentElement;
+            return inkFitWindow(canvas, document.getElementById('lectureViewerContent') || body,
+                body.clientWidth, body.clientHeight);
+        }
+
+        // 一个笔迹坐标单位对应的 CSS 像素
+        function lectureInkScale(canvas) {
+            return [canvas._inkWindow.width / lectureInkSize.w, canvas._inkWindow.height / lectureInkSize.h];
+        }
+
+        function lectureInkPoint(canvas, ev) {
+            const [x, y] = inkContentPoint(canvas, ev);
+            const [sx, sy] = lectureInkScale(canvas);
+            return { x: x / sx, y: y / sy };
+        }
+
+        function cancelLectureInkPen() {
+            if (lectureInkPen) lectureInkPen.cancel();
+            lectureInkPen = null;
+        }
+
         function initLectureDrawCanvas() {
             const canvas = document.getElementById('lectureDrawCanvas');
             if (!canvas) return;
             
             const lectureBody = canvas.parentElement;
-            canvas.width = lectureBody.scrollWidth;
-            canvas.height = lectureBody.scrollHeight;
-            
+            // 换章节会新建画布，先归还上一张的内存
+            if (lectureInkCanvas !== canvas) inkReleaseCanvas(lectureInkCanvas);
+            lectureInkCanvas = canvas;
             lecturePenCtx = canvas.getContext('2d');
+            lectureInkSize = measureLectureInk(canvas);
+            fitLectureInk(canvas);
+            inkWatchViewport(document.getElementById('lectureViewerContent'), () => {
+                const current = document.getElementById('lectureDrawCanvas');
+                if (current && current._inkWindow && fitLectureInk(current)) redrawLectureStrokes();
+            });
             // Reset history for new canvas
             lectureStrokeHistory = [];
             lectureRedoHistory = [];
             lectureStrokes = [];
+            lectureInkBase = null;
             lectureCurrentStroke = null;
             updateLectureUndoRedoButtons();
             // 恢复本地画笔偏好
@@ -22752,6 +23380,7 @@ ${i18n('prompt_lecture_gen')}`;
                 if (lecturePenDrawing) {
                     lecturePenDrawing = false;
                     _lectureActivePointerId = -1;
+                    cancelLectureInkPen();
                     // 回滚未完成的操作
                     if (_lecturePenStrokeSnapshot) {
                         lectureStrokes = _lecturePenStrokeSnapshot;
@@ -22785,9 +23414,9 @@ ${i18n('prompt_lecture_gen')}`;
             return e.pointerType === 'touch';
         }
 
-        // 保存讲义画笔状态（用于撤销）- 保存笔画数组快照
+        // 保存讲义画笔状态（用于撤销）：笔画落定后不再修改，快照只存引用，不复制坐标
         function saveLectureStrokeState() {
-            lectureStrokeHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureStrokeHistory.push(lectureStrokes.slice());
             if (lectureStrokeHistory.length > 30) lectureStrokeHistory.shift();
         }
 
@@ -22796,7 +23425,7 @@ ${i18n('prompt_lecture_gen')}`;
             const canvas = document.getElementById('lectureDrawCanvas');
             if (!canvas || !lecturePenCtx) return;
             // 当前状态入 redo
-            lectureRedoHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureRedoHistory.push(lectureStrokes.slice());
             lectureStrokes = lectureStrokeHistory.pop();
             redrawLectureStrokes();
             updateLectureUndoRedoButtons();
@@ -22807,7 +23436,7 @@ ${i18n('prompt_lecture_gen')}`;
             if (lectureRedoHistory.length === 0) return;
             const canvas = document.getElementById('lectureDrawCanvas');
             if (!canvas || !lecturePenCtx) return;
-            lectureStrokeHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureStrokeHistory.push(lectureStrokes.slice());
             lectureStrokes = lectureRedoHistory.pop();
             redrawLectureStrokes();
             updateLectureUndoRedoButtons();
@@ -22817,31 +23446,13 @@ ${i18n('prompt_lecture_gen')}`;
         // 根据 lectureStrokes 重绘整个画布
         function redrawLectureStrokes() {
             const canvas = document.getElementById('lectureDrawCanvas');
-            if (!canvas || !lecturePenCtx) return;
-            lecturePenCtx.clearRect(0, 0, canvas.width, canvas.height);
-            lecturePenCtx.globalCompositeOperation = 'source-over';
-            lectureStrokes.forEach(stroke => {
-                if (stroke.points.length === 0) return;
-                if (stroke.points.length === 1) {
-                    // 单点：画一个圆点
-                    const p = stroke.points[0];
-                    lecturePenCtx.beginPath();
-                    lecturePenCtx.fillStyle = stroke.color;
-                    lecturePenCtx.arc(p.x, p.y, stroke.size / 2, 0, Math.PI * 2);
-                    lecturePenCtx.fill();
-                    return;
-                }
-                lecturePenCtx.beginPath();
-                lecturePenCtx.strokeStyle = stroke.color;
-                lecturePenCtx.lineWidth = stroke.size;
-                lecturePenCtx.lineCap = 'round';
-                lecturePenCtx.lineJoin = 'round';
-                lecturePenCtx.moveTo(stroke.points[0].x, stroke.points[0].y);
-                for (let i = 1; i < stroke.points.length; i++) {
-                    lecturePenCtx.lineTo(stroke.points[i].x, stroke.points[i].y);
-                }
-                lecturePenCtx.stroke();
-            });
+            if (!canvas || !canvas._inkWindow || !lecturePenCtx) return;
+            const ctx = inkWindowContext(canvas, ...lectureInkScale(canvas));
+            inkClear(ctx);
+            if (lectureInkBase && lectureInkBase.image) {
+                ctx.drawImage(lectureInkBase.image, 0, 0, lectureInkSize.w, lectureInkSize.h);
+            }
+            lectureStrokes.forEach(stroke => inkDrawStroke(ctx, stroke.points, { color: stroke.color, width: stroke.size }));
         }
 
         function updateLectureUndoRedoButtons() {
@@ -22869,6 +23480,7 @@ ${i18n('prompt_lecture_gen')}`;
                 if (lecturePenDrawing) {
                     lecturePenDrawing = false;
                     _lectureActivePointerId = -1;
+                    cancelLectureInkPen();
                     if (_lecturePenStrokeSnapshot) {
                         lectureStrokes = _lecturePenStrokeSnapshot;
                         redrawLectureStrokes();
@@ -22943,28 +23555,28 @@ ${i18n('prompt_lecture_gen')}`;
             e.preventDefault();
             // 锁定 pointer，防止 pointercancel
             const canvas = e.target;
+            if (!canvas._inkWindow) return;
             try { canvas.setPointerCapture(e.pointerId); } catch(err) {}
             _lectureActivePointerId = e.pointerId;
-
-            const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
-            lecturePenLastX = (e.clientX - rect.left) * scaleX;
-            lecturePenLastY = (e.clientY - rect.top) * scaleY;
             lecturePenDrawing = true;
 
             if (lecturePenEraser) {
                 // 橡皮擦模式：保存状态用于撤销，检测并删除笔画
                 saveLectureStrokeState();
-                _lecturePenStrokeSnapshot = JSON.parse(JSON.stringify(lectureStrokes));
+                _lecturePenStrokeSnapshot = lectureStrokes.slice();
                 // 立即检测擦除
                 _lectureEraserErased = false;
-                eraseLectureStrokeAt(lecturePenLastX, lecturePenLastY);
+                const p = lectureInkPoint(canvas, e);
+                eraseLectureStrokeAt(p.x, p.y);
             } else {
                 // 画笔模式：保存 pre-stroke 快照并开始新笔画
                 saveLectureStrokeState();
-                _lecturePenStrokeSnapshot = JSON.parse(JSON.stringify(lectureStrokes));
-                lectureCurrentStroke = { color: lecturePenColor, size: lecturePenSize, points: [{x: lecturePenLastX, y: lecturePenLastY}] };
+                _lecturePenStrokeSnapshot = lectureStrokes.slice();
+                lectureCurrentStroke = { color: lecturePenColor, size: lecturePenSize, points: [] };
+                lectureInkPen = beginInkStroke(e, {
+                    canvas, points: lectureCurrentStroke.points, toPoint: ev => lectureInkPoint(canvas, ev),
+                    style: { color: lecturePenColor, width: lecturePenSize }, scale: lectureInkScale(canvas)[0]
+                });
             }
         }
 
@@ -23013,6 +23625,7 @@ ${i18n('prompt_lecture_gen')}`;
             if (lecturePinching) {
                 lecturePenDrawing = false;
                 _lectureActivePointerId = -1;
+                cancelLectureInkPen();
                 lectureCurrentStroke = null;
                 return;
             }
@@ -23020,25 +23633,14 @@ ${i18n('prompt_lecture_gen')}`;
             if (e.pointerId !== _lectureActivePointerId) return;
             if (shouldIgnoreLecturePointer(e)) return;
             e.preventDefault();
-            const canvas = e.target;
-            const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
-            const x = (e.clientX - rect.left) * scaleX;
-            const y = (e.clientY - rect.top) * scaleY;
 
-            if (lecturePenEraser) {
+            if (lectureInkPen) {
+                lectureInkPen.move(e);
+            } else if (lecturePenEraser) {
                 // 橡皮擦模式：沿路径检测并删除笔画
-                eraseLectureStrokeAt(x, y);
-            } else {
-                // 画笔模式：画线并记录点
-                drawLecturePenLine(lecturePenLastX, lecturePenLastY, x, y);
-                if (lectureCurrentStroke) {
-                    lectureCurrentStroke.points.push({x, y});
-                }
+                const p = lectureInkPoint(e.target, e);
+                eraseLectureStrokeAt(p.x, p.y);
             }
-            lecturePenLastX = x;
-            lecturePenLastY = y;
         }
 
         function handleLecturePenPointerUp(e) {
@@ -23046,8 +23648,11 @@ ${i18n('prompt_lecture_gen')}`;
             if (e.pointerId !== _lectureActivePointerId && _lectureActivePointerId !== -1) return;
             lecturePenDrawing = false;
             _lectureActivePointerId = -1;
+            const pen = lectureInkPen;
+            lectureInkPen = null;
+            if (pen) pen.finish();
 
-            if (lecturePenEraser) {
+            if (!pen) {
                 // 橡皮擦模式结束
                 if (!_lectureEraserErased) {
                     // 没有擦除任何笔画，回退undo状态
@@ -23058,6 +23663,9 @@ ${i18n('prompt_lecture_gen')}`;
                 // 画笔模式：将当前笔画加入 strokes
                 if (lectureCurrentStroke && lectureCurrentStroke.points.length > 0) {
                     lectureStrokes.push(lectureCurrentStroke);
+                    const canvas = document.getElementById('lectureDrawCanvas');
+                    inkDrawStroke(inkWindowContext(canvas, ...lectureInkScale(canvas)), lectureCurrentStroke.points,
+                        { color: lectureCurrentStroke.color, width: lectureCurrentStroke.size });
                 }
                 lectureCurrentStroke = null;
                 _lecturePenStrokeSnapshot = null;
@@ -23070,40 +23678,22 @@ ${i18n('prompt_lecture_gen')}`;
 
         function resizeLectureDrawCanvas() {
             const canvas = document.getElementById('lectureDrawCanvas');
-            if (!canvas || !lecturePenCtx) return;
-            const lectureBody = canvas.parentElement;
-            if (!lectureBody) return;
-            const newW = lectureBody.scrollWidth;
-            const newH = lectureBody.scrollHeight;
-            if (canvas.width === newW && canvas.height === newH) return;
-            const oldW = canvas.width;
-            const oldH = canvas.height;
-            // 调整尺寸（会清空内容）
-            canvas.width = newW;
-            canvas.height = newH;
+            if (!canvas || !canvas._inkWindow || !lecturePenCtx || lecturePenDrawing) return;
+            if (!canvas.parentElement) return;
+            const old = lectureInkSize;
+            const size = measureLectureInk(canvas);
+            const resized = size.w !== old.w || size.h !== old.h;
+            lectureInkSize = size;
             // 按比例缩放笔画坐标
-            if (oldW > 0 && oldH > 0 && lectureStrokes.length > 0) {
-                const sx = newW / oldW;
-                const sy = newH / oldH;
-                lectureStrokes.forEach(stroke => {
+            if (resized) {
+                const sx = size.w / old.w;
+                const sy = size.h / old.h;
+                new Set([lectureStrokes, ...lectureStrokeHistory, ...lectureRedoHistory].flat()).forEach(stroke => {
                     stroke.points.forEach(p => { p.x *= sx; p.y *= sy; });
                     stroke.size *= Math.min(sx, sy);
                 });
             }
-            redrawLectureStrokes();
-        }
-
-        function drawLecturePenLine(x1, y1, x2, y2) {
-            if (!lecturePenCtx) return;
-            lecturePenCtx.beginPath();
-            lecturePenCtx.moveTo(x1, y1);
-            lecturePenCtx.lineTo(x2, y2);
-            lecturePenCtx.strokeStyle = lecturePenColor;
-            lecturePenCtx.lineWidth = lecturePenSize;
-            lecturePenCtx.lineCap = 'round';
-            lecturePenCtx.lineJoin = 'round';
-            lecturePenCtx.globalCompositeOperation = 'source-over';
-            lecturePenCtx.stroke();
+            if (fitLectureInk(canvas) || resized) redrawLectureStrokes();
         }
 
         function clearLectureDrawing() {
@@ -23112,7 +23702,8 @@ ${i18n('prompt_lecture_gen')}`;
             saveLectureStrokeState();
             lectureRedoHistory = [];
             lectureStrokes = [];
-            lecturePenCtx.clearRect(0, 0, canvas.width, canvas.height);
+            lectureInkBase = null;
+            redrawLectureStrokes();
             updateLectureUndoRedoButtons();
             saveLectureDrawing();
             showToast(i18n('toast_deleted'));
@@ -23129,13 +23720,19 @@ ${i18n('prompt_lecture_gen')}`;
             const key = getLectureDrawingKey();
             if (!key) return;
             const canvas = document.getElementById('lectureDrawCanvas');
-            if (!canvas) return;
-            const dataUrl = canvas.toDataURL();
-            if (!appData.lectureDrawings) appData.lectureDrawings = {};
-            appData.lectureDrawings[key] = dataUrl;
-            // 保存笔画数据到本地（用于整笔擦除）
+            // 画布尚未初始化时 lectureStrokes 不属于当前讲义，不能写入
+            if (!canvas || !canvas._inkWindow) return;
+            // 笔画数据足以还原全部笔迹，不再另存整页图片。旧版只有图片的笔迹以一个没有坐标点的
+            // 条目放在最前面，旧版本读到时会跳过它。
             if (!appData.lectureStrokesData) appData.lectureStrokesData = {};
-            appData.lectureStrokesData[key] = lectureStrokes;
+            if (lectureStrokes.length || lectureInkBase) {
+                appData.lectureStrokesData[key] = lectureInkBase
+                    ? [{ image: lectureInkBase.data, points: [] }, ...lectureStrokes]
+                    : lectureStrokes;
+            } else {
+                delete appData.lectureStrokesData[key];
+            }
+            if (appData.lectureDrawings) delete appData.lectureDrawings[key];
             saveData();
         }
 
@@ -23148,39 +23745,33 @@ ${i18n('prompt_lecture_gen')}`;
             lectureStrokeHistory = [];
             lectureRedoHistory = [];
             lectureStrokes = [];
+            lectureInkBase = null;
             lectureCurrentStroke = null;
             updateLectureUndoRedoButtons();
             
-            // 优先加载笔画数据
-            if (appData.lectureStrokesData && appData.lectureStrokesData[key] && appData.lectureStrokesData[key].length > 0) {
-                lectureStrokes = JSON.parse(JSON.stringify(appData.lectureStrokesData[key]));
-                redrawLectureStrokes();
-            } else if (appData.lectureDrawings && appData.lectureDrawings[key]) {
-                // 兼容旧数据：从 dataUrl 加载（无法整笔擦除，但至少能显示）
+            const saved = (appData.lectureStrokesData && appData.lectureStrokesData[key]) || [];
+            lectureStrokes = JSON.parse(JSON.stringify(saved.filter(stroke => !stroke.image)));
+            // 兼容旧数据：只有整页图片时作为底图显示（无法整笔擦除，但至少能显示）
+            const baseData = saved.find(stroke => stroke.image)?.image
+                || (!saved.length && appData.lectureDrawings && appData.lectureDrawings[key]);
+            if (baseData) {
+                const base = lectureInkBase = { data: baseData, image: null };
                 const img = new Image();
                 img.onload = () => {
-                    lecturePenCtx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    base.image = img;
+                    if (lectureInkBase === base) redrawLectureStrokes();
                 };
-                img.src = appData.lectureDrawings[key];
+                img.src = baseData;
             }
+            redrawLectureStrokes();
         }
 
         // ==================== 讲义草稿功能 ====================
-        let lectureDraftCanvas = null;
-        let lectureDraftCtx = null;
+        let lectureDraftPad = null;
         let lectureDraftPenEnabled = false;
         let lectureDraftEraserEnabled = false;
         let lectureDraftPenColor = '#000000';
         let lectureDraftPenSize = 2;
-        let lectureDraftDrawing = false;
-        let lectureDraftPointerId = null;
-        let lectureDraftPointerIsPen = false;
-        let lectureDraftPointerIsEraser = false;
-        let lectureDraftLastX = 0;
-        let lectureDraftLastY = 0;
-        let lectureDraftHistory = [];
-        let lectureDraftHistoryIndex = -1;
-        let lectureDraftCanvasDirty = false;
 
         function toggleLectureDraftPanel() {
             const panel = document.getElementById('lectureDraftPanel');
@@ -23195,7 +23786,6 @@ ${i18n('prompt_lecture_gen')}`;
             document.getElementById('lectureDraftPanel').classList.add('show');
             document.getElementById('lectureDraftMiniBar').style.display = 'none';
             loadLectureDraft();
-            initLectureDraftCanvas();
             restoreLectureDraftPenSettings();
         }
 
@@ -23211,6 +23801,7 @@ ${i18n('prompt_lecture_gen')}`;
                 document.getElementById('lectureDraftMiniBar').style.display = 'block';
             }
             saveLectureDraft();
+            if (lectureDraftPad) lectureDraftPad.release();
             clearNativeReaderSelectionInPenMode();
             if (window.__booxPen && window.__booxPen.syncRegions) window.__booxPen.syncRegions();
         }
@@ -23233,27 +23824,19 @@ ${i18n('prompt_lecture_gen')}`;
                 htmlToLoad = legacyDraftTextToHtml(draft);
             } else if (draft && typeof draft.html === 'string') {
                 htmlToLoad = draft.html;
-                if (draft.canvas && lectureDraftCanvas) {
-                    loadLectureDraftCanvasData(draft.canvas);
-                }
             } else if (draft && typeof draft.text === 'string') {
                 const t = draft.text;
                 htmlToLoad = /<[a-zA-Z][^>]*>/.test(t) ? t : legacyDraftTextToHtml(t);
-                if (draft.canvas && lectureDraftCanvas) {
-                    loadLectureDraftCanvasData(draft.canvas);
-                }
             }
             if (editor) editor.innerHTML = htmlToLoad;
             wireDraftEditor(editor, saveLectureDraft);
             updateLectureDraftInfo();
-            lectureDraftHistory = [];
-            lectureDraftHistoryIndex = -1;
         }
 
         let _lectureDraftSaveTimer = null;
         function debouncedSaveLectureDraft() {
             if (_lectureDraftSaveTimer) clearTimeout(_lectureDraftSaveTimer);
-            _lectureDraftSaveTimer = setTimeout(() => { saveLectureDraft(); }, 1000);
+            _lectureDraftSaveTimer = setTimeout(() => { _lectureDraftSaveTimer = null; saveLectureDraft(); }, 1000);
         }
 
         function saveLectureDraft() {
@@ -23265,9 +23848,8 @@ ${i18n('prompt_lecture_gen')}`;
             const editor = document.getElementById('lectureDraftTextarea');
             const html = editor ? editor.innerHTML : '';
             let canvasData = null;
-            if (lectureDraftCanvas && lectureDraftCanvasDirty) {
-                canvasData = lectureDraftCanvas.toDataURL();
-                lectureDraftCanvasDirty = false;
+            if (lectureDraftPad && lectureDraftPad.dirty) {
+                canvasData = lectureDraftPad.toDataURL();
             } else if (appData.lectureDrafts[key] && appData.lectureDrafts[key].canvas) {
                 canvasData = appData.lectureDrafts[key].canvas;
             }
@@ -23277,93 +23859,31 @@ ${i18n('prompt_lecture_gen')}`;
             saveData();
         }
 
-        function saveLectureDraftCanvasState() {
-            if (!lectureDraftCanvas || !lectureDraftCtx) return;
-            lectureDraftCanvasDirty = true;
-            var state = lectureDraftCtx.getImageData(0, 0, lectureDraftCanvas.width, lectureDraftCanvas.height);
-            lectureDraftHistory = lectureDraftHistory.slice(0, lectureDraftHistoryIndex + 1);
-            lectureDraftHistory.push(state);
-            lectureDraftHistoryIndex = lectureDraftHistory.length - 1;
-            if (lectureDraftHistory.length > 30) {
-                lectureDraftHistory.shift();
-                lectureDraftHistoryIndex--;
-            }
-        }
+        function lectureDraftUndo() { if (lectureDraftPad) lectureDraftPad.undo(); }
+        function lectureDraftRedo() { if (lectureDraftPad) lectureDraftPad.redo(); }
 
-        function lectureDraftUndo() {
-            if (lectureDraftHistoryIndex > 0) {
-                lectureDraftHistoryIndex--;
-                loadLectureDraftHistoryState(lectureDraftHistory[lectureDraftHistoryIndex]);
-            } else if (lectureDraftHistoryIndex === 0) {
-                lectureDraftHistoryIndex = -1;
-                lectureDraftCtx.clearRect(0, 0, lectureDraftCanvas.width, lectureDraftCanvas.height);
-                lectureDraftCanvasDirty = true;
-                debouncedSaveLectureDraft();
+        // 草稿画布可见后调用：载入当前讲义的草稿笔迹并按可见区域重绘
+        function showLectureDraftInk() {
+            const key = getLectureDraftKey();
+            if (!key) return;
+            if (!lectureDraftPad) {
+                lectureDraftPad = createDraftInkPad({
+                    canvas: document.getElementById('lectureDraftCanvas'),
+                    wrapper: document.getElementById('lectureDraftCanvasWrapper'),
+                    mode: () => lectureDraftPenEnabled ? 'pen' : lectureDraftEraserEnabled ? 'eraser' : null,
+                    penStyle: () => ({ color: lectureDraftPenColor, width: lectureDraftPenSize * 2 }),
+                    penOnly: () => applePencilMode,
+                    onChange: debouncedSaveLectureDraft
+                });
             }
-        }
-
-        function lectureDraftRedo() {
-            if (lectureDraftHistoryIndex < lectureDraftHistory.length - 1) {
-                lectureDraftHistoryIndex++;
-                loadLectureDraftHistoryState(lectureDraftHistory[lectureDraftHistoryIndex]);
-            }
-        }
-
-        function loadLectureDraftHistoryState(state) {
-            if (!lectureDraftCtx || !state) return;
-            lectureDraftCtx.putImageData(state, 0, 0);
-            lectureDraftCanvasDirty = true;
-            debouncedSaveLectureDraft();
+            lectureDraftPad.load(appData.lectureDrafts?.[key]?.canvas);
+            lectureDraftPad.layout();
         }
 
         function updateLectureDraftInfo() {
             const editor = document.getElementById('lectureDraftTextarea');
             const charCount = editor ? (editor.innerText || '').replace(/\n+$/,'').length : 0;
             document.getElementById('lectureDraftInfo').textContent = i18n('char_count', charCount);
-        }
-
-        function initLectureDraftCanvas() {
-            lectureDraftCanvas = document.getElementById('lectureDraftCanvas');
-            if (!lectureDraftCanvas || lectureDraftCanvas.bindedEvents) return;
-            
-            lectureDraftCtx = lectureDraftCanvas.getContext('2d');
-            
-            lectureDraftCanvas.addEventListener('touchstart', handleLectureDraftTouchStart, { passive: false });
-            lectureDraftCanvas.addEventListener('touchmove', handleLectureDraftTouchMove, { passive: false });
-            lectureDraftCanvas.addEventListener('touchend', handleLectureDraftTouchEnd);
-            lectureDraftCanvas.addEventListener('touchcancel', handleLectureDraftTouchEnd);
-            lectureDraftCanvas.addEventListener('pointerdown', startLectureDraftDraw);
-            lectureDraftCanvas.addEventListener('pointermove', doLectureDraftDraw);
-            lectureDraftCanvas.addEventListener('pointerup', endLectureDraftDraw);
-            lectureDraftCanvas.addEventListener('pointercancel', endLectureDraftDraw);
-            
-            lectureDraftCanvas.bindedEvents = true;
-        }
-
-        function resizeLectureDraftCanvas() {
-            if (!lectureDraftCanvas) return;
-            const wrapper = document.getElementById('lectureDraftCanvasWrapper');
-            if (!wrapper) return;
-            const CANVAS_SIZE = 3000;
-            if (lectureDraftCanvas.width === CANVAS_SIZE && lectureDraftCanvas.height === CANVAS_SIZE) return;
-            const oldData = lectureDraftCanvas.width > 0 ? lectureDraftCanvas.toDataURL() : null;
-            lectureDraftCanvas.width = CANVAS_SIZE;
-            lectureDraftCanvas.height = CANVAS_SIZE;
-            if (oldData) loadLectureDraftCanvasData(oldData);
-            // 滚动到画布中心
-            const rect = wrapper.getBoundingClientRect();
-            wrapper.scrollLeft = (CANVAS_SIZE - rect.width) / 2;
-            wrapper.scrollTop = (CANVAS_SIZE - rect.height) / 2;
-        }
-
-        function loadLectureDraftCanvasData(dataUrl) {
-            if (!lectureDraftCtx || !dataUrl) return;
-            const img = new Image();
-            img.onload = () => {
-                lectureDraftCtx.clearRect(0, 0, lectureDraftCanvas.width, lectureDraftCanvas.height);
-                lectureDraftCtx.drawImage(img, 0, 0);
-            };
-            img.src = dataUrl;
         }
 
         function toggleLectureDraftPen() {
@@ -23384,16 +23904,7 @@ ${i18n('prompt_lecture_gen')}`;
                     _lectureDraftSaveTimer = null;
                     saveLectureDraft();
                 }
-                setTimeout(() => {
-                    resizeLectureDraftCanvas();
-                    const key = getLectureDraftKey();
-                    if (key && appData.lectureDrafts?.[key]?.canvas) {
-                        loadLectureDraftCanvasData(appData.lectureDrafts[key].canvas);
-                    }
-                    if (lectureDraftHistory.length === 0 && lectureDraftCanvas) {
-                        saveLectureDraftCanvasState();
-                    }
-                }, 50);
+                setTimeout(showLectureDraftInk, 50);
             }
             clearNativeReaderSelectionInPenMode();
             if (window.__booxPen && window.__booxPen.syncRegions) window.__booxPen.syncRegions();
@@ -23414,16 +23925,7 @@ ${i18n('prompt_lecture_gen')}`;
                     _lectureDraftSaveTimer = null;
                     saveLectureDraft();
                 }
-                setTimeout(() => {
-                    resizeLectureDraftCanvas();
-                    const key = getLectureDraftKey();
-                    if (key && appData.lectureDrafts?.[key]?.canvas) {
-                        loadLectureDraftCanvasData(appData.lectureDrafts[key].canvas);
-                    }
-                    if (lectureDraftHistory.length === 0 && lectureDraftCanvas) {
-                        saveLectureDraftCanvasState();
-                    }
-                }, 50);
+                setTimeout(showLectureDraftInk, 50);
             }
             clearNativeReaderSelectionInPenMode();
             if (window.__booxPen && window.__booxPen.syncRegions) window.__booxPen.syncRegions();
@@ -23451,13 +23953,7 @@ ${i18n('prompt_lecture_gen')}`;
             document.getElementById('lectureDraftPenTools').classList.toggle('show', lectureDraftPenEnabled);
             
             if (lectureDraftPenEnabled) {
-                setTimeout(() => {
-                    resizeLectureDraftCanvas();
-                    const key = getLectureDraftKey();
-                    if (key && appData.lectureDrafts?.[key]?.canvas) {
-                        loadLectureDraftCanvasData(appData.lectureDrafts[key].canvas);
-                    }
-                }, 100);
+                setTimeout(showLectureDraftInk, 100);
             }
             clearNativeReaderSelectionInPenMode();
             if (window.__booxPen && window.__booxPen.syncRegions) window.__booxPen.syncRegions();
@@ -23496,107 +23992,10 @@ ${i18n('prompt_lecture_gen')}`;
             saveLectureDraft();
         }
 
-        let lectureDraftPanActive = false;
-        let lectureDraftPanLastX = 0;
-        let lectureDraftPanLastY = 0;
-
-        function handleLectureDraftTouchStart(e) {
-            lectureDraftPanActive = false;
-            if (!lectureDraftPenEnabled && !lectureDraftEraserEnabled) return;
-            if (lectureDraftDrawing && lectureDraftPointerIsPen) return;
-            const touches = Array.from(e.touches);
-            if (touches.some(t => t.touchType === 'stylus')) return;
-            if (touches.length !== 2 && !(applePencilMode && touches.length === 1)) return;
-            endLectureDraftDraw({ pointerId: lectureDraftPointerId });
-            lectureDraftPanActive = true;
-            lectureDraftPanLastX = touches.reduce((n, t) => n + t.clientX, 0) / touches.length;
-            lectureDraftPanLastY = touches.reduce((n, t) => n + t.clientY, 0) / touches.length;
-        }
-
-        function handleLectureDraftTouchMove(e) {
-            if (!lectureDraftPanActive) return;
-            const touches = Array.from(e.touches);
-            if (touches.some(t => t.touchType === 'stylus')) return;
-            if (touches.length !== 2 && !(applePencilMode && touches.length === 1)) return;
-            const cx = touches.reduce((n, t) => n + t.clientX, 0) / touches.length;
-            const cy = touches.reduce((n, t) => n + t.clientY, 0) / touches.length;
-            const wrapper = document.getElementById('lectureDraftCanvasWrapper');
-            if (wrapper) {
-                wrapper.scrollLeft -= cx - lectureDraftPanLastX;
-                wrapper.scrollTop -= cy - lectureDraftPanLastY;
-            }
-            lectureDraftPanLastX = cx;
-            lectureDraftPanLastY = cy;
-            e.preventDefault();
-        }
-
-        function handleLectureDraftTouchEnd(e) {
-            lectureDraftPanActive = false;
-            if (e.touches.length) handleLectureDraftTouchStart(e);
-        }
-
-        function startLectureDraftDraw(e) {
-            const isPen = booxReaderIsPen(e);
-            if ((!lectureDraftPenEnabled && !lectureDraftEraserEnabled) || lectureDraftDrawing) return;
-            if (!isPen && (applePencilMode || lectureDraftPanActive)) return;
-            // 笔接管先落下的手指平移，原生整笔回放也没有额外 touchstart 可清除此状态。
-            lectureDraftPanActive = false;
-            e.preventDefault();
-            try { lectureDraftCanvas.setPointerCapture(e.pointerId); } catch (err) {}
-            lectureDraftPointerId = e.pointerId;
-            lectureDraftPointerIsPen = isPen;
-            lectureDraftPointerIsEraser = isPen && (e.button === 5 || !!(e.buttons & 32));
-            lectureDraftDrawing = true;
-            const rect = lectureDraftCanvas.getBoundingClientRect();
-            lectureDraftLastX = e.clientX - rect.left;
-            lectureDraftLastY = e.clientY - rect.top;
-        }
-
-        function doLectureDraftDraw(e) {
-            if (!lectureDraftDrawing || e.pointerId !== lectureDraftPointerId || (!lectureDraftPenEnabled && !lectureDraftEraserEnabled)) return;
-            e.preventDefault();
-            const rect = lectureDraftCanvas.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
-            
-            lectureDraftCtx.beginPath();
-            lectureDraftCtx.moveTo(lectureDraftLastX, lectureDraftLastY);
-            lectureDraftCtx.lineTo(x, y);
-            
-            if (lectureDraftEraserEnabled || lectureDraftPointerIsEraser) {
-                lectureDraftCtx.globalCompositeOperation = 'destination-out';
-                lectureDraftCtx.strokeStyle = 'rgba(0,0,0,1)';
-                lectureDraftCtx.lineWidth = 20;
-            } else {
-                lectureDraftCtx.globalCompositeOperation = 'source-over';
-                lectureDraftCtx.strokeStyle = lectureDraftPenColor;
-                lectureDraftCtx.lineWidth = lectureDraftPenSize * 2;
-            }
-            lectureDraftCtx.lineCap = 'round';
-            lectureDraftCtx.lineJoin = 'round';
-            lectureDraftCtx.stroke();
-            
-            lectureDraftLastX = x;
-            lectureDraftLastY = y;
-        }
-
-        function endLectureDraftDraw(e) {
-            if (lectureDraftDrawing && e.pointerId === lectureDraftPointerId) {
-                lectureDraftDrawing = false;
-                lectureDraftPointerId = null;
-                lectureDraftPointerIsEraser = false;
-                lectureDraftCtx.globalCompositeOperation = 'source-over';
-                saveLectureDraftCanvasState();
-                debouncedSaveLectureDraft();
-            }
-        }
-
         function clearLectureDraftCanvas() {
-            if (!lectureDraftCanvas || !lectureDraftCtx) return;
+            if (!lectureDraftPad) return;
             if (!confirm(i18n('confirm_delete'))) return;
-            lectureDraftCtx.clearRect(0, 0, lectureDraftCanvas.width, lectureDraftCanvas.height);
-            saveLectureDraftCanvasState();
-            debouncedSaveLectureDraft();
+            lectureDraftPad.clear();
         }
 
         async function downloadCurrentLecture() {
@@ -23633,6 +24032,8 @@ ${i18n('prompt_lecture_gen')}`;
             document.getElementById('lectureNextBtn').onclick = function() { nextLecture(); };
 
             document.getElementById('lectureViewer').classList.remove('show');
+            inkReleaseCanvas(lectureInkCanvas);
+            lectureInkCanvas = null;
             document.getElementById('lectureFooter').style.display = 'none';
             document.body.classList.remove('lecture-active');
             document.body.classList.remove('classroom-session-active');
@@ -31728,6 +32129,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     if (exTimerInterval) { clearInterval(exTimerInterval); exTimerInterval = null; }
                     exDoingState = null;
                     exTimerStartedAt = null;
+                    inkReleaseCanvas(document.getElementById('exerciseDoingCanvas'));
+                    inkReleaseCanvas(exOverlayCanvas());
                     if (currentExerciseFolder) {
                         const data = getExercisesData();
                         const folderId = prevFolderId || currentExerciseFolder.folderId;
@@ -31856,18 +32259,10 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             }
         }
 
-        // 画一段到 (x, y)：仅画笔的实时落墨；橡皮在 exStrokeMove 里按整笔命中消除
-        function exDrawSegmentTo(x, y) {
+        // 低延迟画布的实时落墨：逐段直接画到画布上，抬笔后整幅重绘成定稿
+        function exDrawSegment(from, to) {
             if (!exCanvasCtx) return;
-            exCanvasCtx.strokeStyle = exPenColor;
-            exCanvasCtx.lineWidth = 2;
-            exCanvasCtx.globalCompositeOperation = 'source-over';
-            exCanvasCtx.lineTo(x, y);
-            exCanvasCtx.stroke();
-            exCanvasCtx.beginPath();
-            exCanvasCtx.moveTo(x, y);
-            exLastX = x;
-            exLastY = y;
+            inkDrawStroke(exCanvasCtx, [from, to], exCurrentStroke);
         }
 
         function exComputeBBox(points) {
@@ -31886,17 +32281,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         function exDrawStrokePath(s, ctx = exCanvasCtx) {
             const pts = s.points;
             if (!pts || pts.length < 2) return;
-            ctx.save();
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.strokeStyle = s.color || '#000000';
-            ctx.lineWidth = s.width || 2;
-            ctx.beginPath();
-            ctx.moveTo(pts[0][0], pts[0][1]);
-            for (let i = 1; i < pts.length; i++) {
-                ctx.lineTo(pts[i][0], pts[i][1]);
-            }
-            ctx.stroke();
-            ctx.restore();
+            inkDrawStroke(ctx, pts, { color: s.color || '#000000', width: s.width || 2 });
         }
 
         // 整幅重绘：底图（旧版PNG缓存）+ 全部矢量笔画
@@ -31926,11 +32311,6 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             exCanvasCtx.restore();
             for (let i = 0; i < exStrokes.length; i++) {
                 exDrawStrokePath(exStrokes[i]);
-            }
-            // 书写中途重绘（恢复/橡皮）会清掉当前实时路径，重新接上
-            if (exDrawing && !exEraserMode && !exLassoMode) {
-                exCanvasCtx.beginPath();
-                exCanvasCtx.moveTo(exLastX, exLastY);
             }
         }
 
@@ -32022,8 +32402,11 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             }, 1500);
         }
 
-        // ---- 笔画生命周期：标准/低延迟两条事件路径共用 ----
-        function exStrokeBegin(x, y) {
+        // ---- 笔画生命周期：标准/低延迟两条事件路径共用；toPoint 把事件换算成画布 CSS 坐标 ----
+        let exInkPen = null;
+
+        function exStrokeBegin(e, toPoint) {
+            const [x, y] = toPoint(e);
             exDrawing = true;
             exLastX = x;
             exLastY = y;
@@ -32033,46 +32416,55 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 exEraseSession = [];
                 exEraseAlong(x, y, x, y);
             } else {
-                exCurrentStroke = { color: exPenColor, width: 2, points: [[x, y]] };
-                exCanvasCtx.beginPath();
-                exCanvasCtx.moveTo(x, y);
+                const canvas = document.getElementById('exerciseDoingCanvas');
+                // 支持 desynchronized 的浏览器（Chromium）在低延迟模式下直接画到画布上；
+                // Safari 没有这条通道，用实时层才能得到干净的边缘
+                const direct = canvas._exCtxMode === 'lowlat' && 'onpointerrawupdate' in window;
+                exCurrentStroke = { color: exPenColor, width: 2, points: [] };
+                exInkPen = beginInkStroke(e, {
+                    canvas, points: exCurrentStroke.points, toPoint, style: exCurrentStroke,
+                    onSegment: direct ? exDrawSegment : null
+                });
+                exInkPen.direct = direct;
             }
         }
 
-        function exStrokeMove(x, y) {
-            if (!isFinite(x) || !isFinite(y)) return;
-            if (exLassoMode) {
-                exLassoMove(x, y);
+        function exStrokeMove(e, toPoint) {
+            if (exInkPen) { exInkPen.move(e); return; }
+            for (const sample of inkEventPoints(e)) {
+                const [x, y] = toPoint(sample);
+                if (!isFinite(x) || !isFinite(y)) continue;
+                if (exLassoMode) exLassoMove(x, y);
+                else if (exEraseSession) exEraseAlong(exLastX, exLastY, x, y);
                 exLastX = x;
                 exLastY = y;
-            } else if (exEraserMode) {
-                if (exEraseSession) exEraseAlong(exLastX, exLastY, x, y);
-                exLastX = x;
-                exLastY = y;
-            } else {
-                exDrawSegmentTo(x, y);
-                if (exCurrentStroke) exCurrentStroke.points.push([x, y]);
             }
         }
 
         function exStrokeEnd() {
             exDrawing = false;
+            const pen = exInkPen;
+            exInkPen = null;
+            if (pen) pen.finish();
             if (exLassoMode) {
                 exLassoEnd();
-            } else if (exEraserMode) {
-                if (exEraseSession && exEraseSession.length) {
+            } else if (exCurrentStroke) {
+                const stroke = exCurrentStroke;
+                exCurrentStroke = null;
+                if (stroke.points.length >= 2) {
+                    stroke.bbox = exComputeBBox(stroke.points);
+                    exStrokes.push(stroke);
+                    if (pen && pen.direct) exRedrawCanvas();
+                    else exDrawStrokePath(stroke);
+                    exPushOp({ type: 'draw', stroke });
+                    exMarkDirty();
+                }
+            } else if (exEraseSession) {
+                if (exEraseSession.length) {
                     exPushOp({ type: 'erase', removed: exEraseSession });
                     exMarkDirty();
                 }
                 exEraseSession = null;
-            } else if (exCurrentStroke) {
-                if (exCurrentStroke.points.length >= 2) {
-                    exCurrentStroke.bbox = exComputeBBox(exCurrentStroke.points);
-                    exStrokes.push(exCurrentStroke);
-                    exPushOp({ type: 'draw', stroke: exCurrentStroke });
-                    exMarkDirty();
-                }
-                exCurrentStroke = null;
             }
         }
 
@@ -32088,21 +32480,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             let rawSeen = false;
             let rect = null;
 
-            const drawFromEvent = (ev) => {
-                exStrokeMove(ev.clientX - rect.left, ev.clientY - rect.top);
-            };
-
-            const drawMove = (e) => {
-                let events = null;
-                try {
-                    events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-                } catch(err) {}
-                if (events && events.length) {
-                    for (const ev of events) drawFromEvent(ev);
-                } else {
-                    drawFromEvent(e);
-                }
-            };
+            const toPoint = (ev) => [ev.clientX - rect.left, ev.clientY - rect.top];
+            const drawMove = (e) => exStrokeMove(e, toPoint);
 
             const onDown = (e) => {
                 if (activeId !== null) return;
@@ -32111,7 +32490,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 rawSeen = false;
                 rect = canvas.getBoundingClientRect();
                 try { canvas.setPointerCapture(e.pointerId); } catch(err) {}
-                exStrokeBegin(e.clientX - rect.left, e.clientY - rect.top);
+                exStrokeBegin(e, toPoint);
             };
 
             const onRaw = (e) => {
@@ -32191,6 +32570,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             exRedoStack = [];
             exCurrentStroke = null;
             exEraseSession = null;
+            if (exInkPen) exInkPen.cancel();
+            exInkPen = null;
             exDrawing = false;
             exDirtyLocal = false;
             exDirtyCloud = false;
@@ -32220,6 +32601,10 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             }
 
             let activePointerId = null;
+            const toPoint = (ev) => {
+                const rect = canvas.getBoundingClientRect();
+                return [ev.clientX - rect.left, ev.clientY - rect.top];
+            };
             const finishActivePointer = (e) => {
                 if (activePointerId === null || e.pointerId !== activePointerId) return;
                 activePointerId = null;
@@ -32230,15 +32615,13 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 e.preventDefault();
                 if (activePointerId !== null) return;
                 activePointerId = e.pointerId;
-                const rect = canvas.getBoundingClientRect();
-                exStrokeBegin(e.clientX - rect.left, e.clientY - rect.top);
+                exStrokeBegin(e, toPoint);
             };
 
             canvas.onpointermove = (e) => {
                 if (!exDrawing || e.pointerId !== activePointerId) return;
                 e.preventDefault();
-                const rect = canvas.getBoundingClientRect();
-                exStrokeMove(e.clientX - rect.left, e.clientY - rect.top);
+                exStrokeMove(e, toPoint);
             };
 
             canvas.onpointerup = finishActivePointer;
@@ -32374,8 +32757,9 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const ov = exOverlayCanvas();
             const canvas = document.getElementById('exerciseDoingCanvas');
             if (!ov || !canvas) return;
-            ov.width = canvas.width;
-            ov.height = canvas.height;
+            // 只有套索模式会显示覆盖层，平时不占内存
+            ov.width = exLassoMode ? canvas.width : 0;
+            ov.height = exLassoMode ? canvas.height : 0;
             ov.style.width = canvas.style.width;
             ov.style.height = canvas.style.height;
             exDrawOverlay();
@@ -32398,6 +32782,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             if (btn) btn.classList.toggle('active', on);
             const wrap = document.querySelector('.exercise-doing-canvas-wrap');
             if (wrap) wrap.classList.toggle('ex-lasso-on', on);
+            exSizeOverlay();
             const canvas = document.getElementById('exerciseDoingCanvas');
             if (canvas) canvas.style.cursor = on ? 'default' : 'crosshair';
             exLassoPath = null;
@@ -33639,10 +34024,179 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             }
         }
 
-        // ==================== Service Worker ====================
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js').catch(() => {});
+        // ==================== 自动更新 ====================
+        // 每次打开应用时由 sw.js 保证拿到最新版本；应用一直开着时，这里在回到前台、恢复联网
+        // 和每隔半小时检查一次，发现新版本就提示，点一下即可更新。安装包内的页面随 APK 更新，不检查。
+        // 版本按页面内容的哈希判断，重新部署但内容没变不算更新。
+        const APP_UPDATES_ENABLED = /^https?:$/.test(location.protocol)
+            && location.hostname !== 'appassets.androidplatform.net' && !READER_ANDROID_HOST;
+        const APP_UPDATE_INTERVAL = 30 * 60 * 1000;
+        const APP_BUILD_KEY = 'mrAppBuild';            // 正在运行的版本 { stamp, hash }
+        const APP_UPDATE_TRIED_KEY = 'mrAppUpdateTried';   // 已经自动更新过的目标，防止反复刷新
+
+        const appUpdate = {
+            pageStamp: Date.parse(document.lastModified),
+            runningHash: null,
+            latest: null,          // { stamp, hash }
+            checkedAt: 0,
+            checking: null,
+            applying: false,
+            touched: false         // 用户是否已经开始操作
+        };
+
+        function appPageUrl() { return location.pathname + location.search; }
+
+        async function fetchLatestAppBuild() {
+            // 先只问响应头；部署没变时不下载页面
+            const head = await fetch(appPageUrl(), { method: 'HEAD', cache: 'no-store' });
+            if (!head.ok) throw new Error('HTTP ' + head.status);
+            const stamp = Date.parse(head.headers.get('last-modified') || '');
+            if (appUpdate.latest && stamp === appUpdate.latest.stamp) return appUpdate.latest;
+            const page = await fetch(appPageUrl(), { cache: 'no-cache' });
+            if (!page.ok) throw new Error('HTTP ' + page.status);
+            return {
+                stamp: Date.parse(page.headers.get('last-modified') || ''),
+                hash: await sha256Hex(await page.text())
+            };
         }
+
+        // 认出正在运行的是哪个版本：部署时间相同的就是它；否则查上次记下的版本
+        function identifyRunningBuild(latest) {
+            if (appUpdate.runningHash) return;
+            let saved = null;
+            try { saved = JSON.parse(localStorage.getItem(APP_BUILD_KEY)); } catch (e) {}
+            // 服务器不提供部署时间时 lastModified 就是打开页面的时间，只能以首次检查到的版本为准
+            const noStamp = !(appUpdate.pageStamp < performance.timeOrigin - 2000);
+            if (noStamp || latest.stamp === appUpdate.pageStamp) appUpdate.runningHash = latest.hash;
+            else if (saved && saved.stamp === appUpdate.pageStamp) appUpdate.runningHash = saved.hash;
+            else return;
+            try {
+                localStorage.setItem(APP_BUILD_KEY, JSON.stringify({ stamp: appUpdate.pageStamp, hash: appUpdate.runningHash }));
+            } catch (e) {}
+        }
+
+        function appUpdateAvailable() {
+            const { latest, runningHash, pageStamp } = appUpdate;
+            if (!latest) return false;
+            return runningHash ? latest.hash !== runningHash : latest.stamp > pageStamp;
+        }
+
+        function checkForAppUpdate() {
+            if (!APP_UPDATES_ENABLED || appUpdate.applying) return Promise.resolve(false);
+            if (appUpdate.checking) return appUpdate.checking;
+            appUpdate.checkedAt = Date.now();
+            appUpdate.checking = (async () => {
+                appUpdate.latest = await fetchLatestAppBuild();
+                identifyRunningBuild(appUpdate.latest);
+                const available = appUpdateAvailable();
+                document.getElementById('appUpdateBar').classList.toggle('show', available);
+                return available;
+            })().finally(() => { appUpdate.checking = null; });
+            return appUpdate.checking;
+        }
+
+        // 正在进行、刷新会丢掉的工作；没有则返回 null
+        function appUpdateBlocker() {
+            if (classroomRecordingState) return i18n('update_wait_recording');
+            if (backupExportRunning) return i18n('update_wait_export');
+            if (lectureStreams.size || abstractStreams.size) return i18n('update_wait_generating');
+            if (r2SyncInProgress) return i18n('update_wait_sync');
+            return null;
+        }
+
+        // 刷新前把各界面未保存的内容写完
+        async function saveEverythingBeforeReload() {
+            if (document.getElementById('nbEditor').classList.contains('show')) await nbSavePageNow();
+            nbSaveQuizDraftToReview(true);
+            if (exDoingState) {
+                saveCurrentExTimer();
+                if (!await saveCurrentDrawingToCache() || !await exWaitForPendingDrawingSaves()) {
+                    throw new Error(i18n('storage_save_failed'));
+                }
+            }
+            for (const [timer, save] of [[_draftSaveTimer, saveDraft], [_lectureDraftSaveTimer, saveLectureDraft]]) {
+                if (timer) { clearTimeout(timer); save(); }
+            }
+            flushReaderInk();
+            if (!saveData() || !await exWaitForExercisesDataSaves()) throw new Error(i18n('storage_save_failed'));
+            await flushBlobSave();
+        }
+
+        async function applyAppUpdate() {
+            if (appUpdate.applying) return;
+            const blocker = appUpdateBlocker();
+            if (blocker) { showToast(blocker); return; }
+            appUpdate.applying = true;
+            try {
+                showToast(i18n('update_applying'));
+                await saveEverythingBeforeReload();
+                if (appUpdate.latest) localStorage.setItem(APP_UPDATE_TRIED_KEY, appUpdate.latest.hash);
+                // 先用新页面覆盖浏览器缓存，再刷新
+                await fetch(appPageUrl(), { cache: 'reload' });
+                location.reload();
+            } catch (error) {
+                console.error('[update] 更新失败:', error);
+                appUpdate.applying = false;
+                showToast(i18n('update_failed') + error.message);
+            }
+        }
+
+        async function checkForAppUpdateManually() {
+            if (!APP_UPDATES_ENABLED) { showToast(i18n('update_with_apk')); return; }
+            showToast(i18n('update_checking'));
+            try {
+                if (await checkForAppUpdate()) applyAppUpdate();
+                else showToast(i18n('update_latest'));
+            } catch (error) {
+                showToast(i18n('update_check_failed') + error.message);
+            }
+        }
+
+        function dismissAppUpdate() {
+            document.getElementById('appUpdateBar').classList.remove('show');
+        }
+
+        function renderAppVersion() {
+            const desc = document.getElementById('appVersionDesc');
+            if (!APP_UPDATES_ENABLED) { desc.textContent = i18n('update_with_apk'); return; }
+            if (Number.isFinite(appUpdate.pageStamp)) {
+                desc.textContent = i18n('update_current_version', new Date(appUpdate.pageStamp)
+                    .toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' }));
+            }
+        }
+
+        function initAppUpdates() {
+            renderAppVersion();
+            setTimeout(clearBackupFiles, 15000);
+            if (!APP_UPDATES_ENABLED) return;
+            let registration = null;
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+                    .then(result => { registration = result; }).catch(() => {});
+            }
+            const recheck = () => {
+                if (document.visibilityState !== 'visible' || Date.now() - appUpdate.checkedAt < 60000) return;
+                if (registration) registration.update().catch(() => {});
+                checkForAppUpdate().catch(e => console.warn('[update] 检查失败:', e.message));
+            };
+            document.addEventListener('visibilitychange', recheck);
+            window.addEventListener('pageshow', recheck);
+            window.addEventListener('online', recheck);
+            setInterval(recheck, APP_UPDATE_INTERVAL);
+
+            const markTouched = () => { appUpdate.touched = true; };
+            ['pointerdown', 'keydown'].forEach(type =>
+                document.addEventListener(type, markTouched, { capture: true, once: true }));
+            // 刚打开就发现是旧版本（Service Worker 尚未接管时会出现）：还没开始操作就直接换新，
+            // 同一个目标只自动换一次，仍是旧版本则改为提示
+            checkForAppUpdate().then(available => {
+                if (!available || appUpdate.touched || appUpdateBlocker()) return;
+                if (localStorage.getItem(APP_UPDATE_TRIED_KEY) === appUpdate.latest.hash) return;
+                applyAppUpdate();
+            }).catch(e => console.warn('[update] 检查失败:', e.message));
+        }
+        if (document.readyState === 'complete') initAppUpdates();
+        else window.addEventListener('load', initAppUpdates, { once: true });
 
         // ==================== iPad Split Screen / Viewport Resize Fix ====================
         // 当 iPad 使用系统分屏（Split View / Slide Over）时，viewport 会改变。
@@ -34084,6 +34638,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             nbHideTextToolbar();
             document.getElementById('nbEditor').classList.remove('show');
             document.documentElement.classList.remove('nb-editor-open');
+            ['nbBgCanvas', 'nbCanvas', 'nbOverlayCanvas'].forEach(id => inkReleaseCanvas(document.getElementById(id)));
             nbState.notebookId = null;
             nbState.content = null;
             nbState.bgImageCache = {};
@@ -34205,12 +34760,14 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             box.style.height = cssH + 'px';
             // 背衬分辨率上限，防止墨水屏大 DPR 下画布内存爆掉
             const dpr = Math.min(window.devicePixelRatio || 1, 2400 / cssW, 3);
-            ['nbBgCanvas', 'nbCanvas', 'nbOverlayCanvas'].forEach(id => {
-                const c = document.getElementById(id);
-                c.width = Math.round(cssW * dpr);
-                c.height = Math.round(cssH * dpr);
-                c.style.width = cssW + 'px';
-                c.style.height = cssH + 'px';
+            const bg = document.getElementById('nbBgCanvas');
+            bg.width = Math.round(cssW * dpr);
+            bg.height = Math.round(cssH * dpr);
+            bg.style.width = cssW + 'px';
+            bg.style.height = cssH + 'px';
+            nbFitInk();
+            inkWatchViewport(wrap, () => {
+                if (document.getElementById('nbEditor').classList.contains('show') && nbFitInk()) nbRedraw();
             });
             const tl = document.getElementById('nbTextLayer');
             tl.style.width = NB_PAGE_W + 'px';
@@ -34223,8 +34780,20 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             nbRedraw();
         }
 
+        // 笔迹层与覆盖层按屏幕分辨率显示；放大后整页放不下时只覆盖可见区域，滚动时跟着移动
+        function nbFitInk() {
+            const wrap = document.getElementById('nbCanvasWrap');
+            const s = nbDisplayScale();
+            const maxDpr = READER_ANDROID_HOST ? 2400 / (NB_PAGE_W * s) : 3;
+            // 覆盖层只画虚线框和图形预览，用较低密度
+            return [['nbCanvas', INK_MAX_WINDOW_PIXELS], ['nbOverlayCanvas', 3 * 1024 * 1024]].map(([id, maxPixels]) =>
+                inkFitWindow(document.getElementById(id), wrap, NB_PAGE_W * s, NB_PAGE_H * s, { maxDpr, maxPixels })
+            ).some(Boolean);
+        }
+
         function nbCtx(id) {
             const c = document.getElementById(id);
+            if (c._inkWindow) return inkWindowContext(c, c._inkWindow.width / NB_PAGE_W);
             const ctx = c.getContext('2d');
             const k = c.width / NB_PAGE_W;
             ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -34310,36 +34879,13 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         }
 
         // ---------- 笔迹渲染 ----------
-        function nbPathStroke(ctx, pts) {
-            if (pts.length < 2) {
-                ctx.beginPath();
-                ctx.arc(pts[0][0], pts[0][1], ctx.lineWidth / 2 || 0.5, 0, Math.PI * 2);
-                ctx.fill();
-                return;
-            }
-            ctx.beginPath();
-            ctx.moveTo(pts[0][0], pts[0][1]);
-            for (let i = 1; i < pts.length - 1; i++) {
-                const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
-                ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
-            }
-            const last = pts[pts.length - 1];
-            ctx.lineTo(last[0], last[1]);
-            ctx.stroke();
+        function nbStrokeStyle(s) {
+            return { color: s.color, width: s.w, alpha: s.tool === 'hl' ? 0.45 : 1 };
         }
 
         function nbDrawStrokeObj(ctx, s) {
-            ctx.save();
-            ctx.strokeStyle = s.color;
-            ctx.fillStyle = s.color;
-            ctx.lineWidth = s.w;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.globalAlpha = s.tool === 'hl' ? 0.45 : 1;
-            for (const pts of s.paths) {
-                if (pts && pts.length) nbPathStroke(ctx, pts);
-            }
-            ctx.restore();
+            const style = nbStrokeStyle(s);
+            for (const pts of s.paths) inkDrawStroke(ctx, pts, style);
         }
 
         function nbRedraw() {
@@ -34366,11 +34912,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 ctx.restore();
             }
             if (d && d.mode === 'shape' && d.preview) {
-                ctx.save();
-                ctx.strokeStyle = nbState.brushes[0].color;
-                ctx.lineWidth = 1.5;
-                for (const pts of d.preview) { if (pts.length) nbPathStroke(ctx, pts); }
-                ctx.restore();
+                for (const pts of d.preview) inkDrawStroke(ctx, pts, { color: nbState.brushes[0].color, width: 1.5 });
             }
             const sel = nbState.selection;
             if (sel) {
@@ -34557,12 +35099,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         let _nbTouchGesture = null;
         function nbEventPoint(e) {
             const c = document.getElementById('nbCanvas');
-            const r = c.getBoundingClientRect();
             const s = nbDisplayScale();
-            return [
-                Math.round(((e.clientX - r.left) / s) * 10) / 10,
-                Math.round(((e.clientY - r.top) / s) * 10) / 10
-            ];
+            return inkContentPoint(c, e).map(v => Math.round(v / s * 100) / 100);
         }
 
         // 逻辑坐标命中检测：文本框与媒体（宽高取存储值，兜底用 DOM 布局尺寸——
@@ -34659,6 +35197,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 const el = document.querySelector(`#nbTextLayer [data-id="${d.obj.id}"]`);
                 if (el) { el.style.left = d.obj.x + 'px'; el.style.top = d.obj.y + 'px'; }
                 if (d.kind === 'text') nbPositionTextToolbar(d.obj.id);
+            } else if (d.mode === 'stroke') {
+                d.pen.cancel();
             } else if (d.cancel) {
                 d.cancel();
             }
@@ -34697,10 +35237,14 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     return;
                 }
                 const brush = nbState.brushes[nbState.brushIndex];
+                const stroke = { id: nbUid('s'), tool: brush.type, color: brush.color, w: Math.round(brush.mm * NB_MM * 100) / 100, paths: [[]] };
                 nbState.drawing = {
                     mode: 'stroke',
-                    stroke: { id: nbUid('s'), tool: brush.type, color: brush.color, w: Math.round(brush.mm * NB_MM * 100) / 100, paths: [[p]] },
-                    last: p
+                    stroke,
+                    pen: beginInkStroke(e, {
+                        canvas: document.getElementById('nbCanvas'), points: stroke.paths[0], toPoint: nbEventPoint,
+                        style: nbStrokeStyle(stroke), scale: nbDisplayScale()
+                    })
                 };
             } else if (tool === 'eraser') {
                 nbState.drawing = { mode: 'erase', last: p, removed: [] };
@@ -34724,27 +35268,10 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const d = nbState.drawing;
             if (!d || e.pointerId !== _nbActivePointerId) return;
             e.preventDefault();
-            const events = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
-            for (const ev of events) {
+            if (d.mode === 'stroke') { d.pen.move(e); return; }
+            for (const ev of inkEventPoints(e)) {
                 const p = nbEventPoint(ev);
-                if (d.mode === 'stroke') {
-                    const pts = d.stroke.paths[0];
-                    const lp = pts[pts.length - 1];
-                    if (Math.abs(p[0] - lp[0]) < 0.5 && Math.abs(p[1] - lp[1]) < 0.5) continue;
-                    pts.push(p);
-                    // 增量绘制
-                    const ctx = nbCtx('nbCanvas');
-                    ctx.save();
-                    ctx.strokeStyle = d.stroke.color;
-                    ctx.lineWidth = d.stroke.w;
-                    ctx.lineCap = 'round';
-                    ctx.globalAlpha = d.stroke.tool === 'hl' ? 0.45 : 1;
-                    ctx.beginPath();
-                    ctx.moveTo(lp[0], lp[1]);
-                    ctx.lineTo(p[0], p[1]);
-                    ctx.stroke();
-                    ctx.restore();
-                } else if (d.mode === 'erase') {
+                if (d.mode === 'erase') {
                     nbEraseAt(d.last, p);
                     d.last = p;
                 } else if (d.mode === 'lasso') {
@@ -34784,13 +35311,11 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             if (d.mode === 'text') {
                 if (e.type !== 'pointercancel') nbAddTextBox(d.start[0], d.start[1]);
             } else if (d.mode === 'stroke') {
-                const pts = d.stroke.paths[0];
-                if (pts.length >= 1) {
-                    nbState.content.strokes.push(d.stroke);
-                    nbPushOp({ t: 'add', list: [d.stroke] });
-                    nbRedraw();
-                    nbScheduleSave();
-                }
+                d.pen.finish();
+                nbState.content.strokes.push(d.stroke);
+                nbPushOp({ t: 'add', list: [d.stroke] });
+                nbRedraw();
+                nbScheduleSave();
             } else if (d.mode === 'erase') {
                 if (d.removed.length) {
                     nbPushOp({ t: 'del', items: d.removed });
@@ -36781,30 +37306,10 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         let qzCurrentReadOnly = false;
         let qzRestoringImage = null;
 
-        function qzDrawSegmentTo(x, y) {
-            if (!qzCanvasCtx) return;
-            qzCanvasCtx.strokeStyle = qzPenColor;
-            qzCanvasCtx.lineWidth = 2;
-            qzCanvasCtx.globalCompositeOperation = 'source-over';
-            qzCanvasCtx.lineTo(x, y);
-            qzCanvasCtx.stroke();
-            qzCanvasCtx.beginPath();
-            qzCanvasCtx.moveTo(x, y);
-            qzLastX = x; qzLastY = y;
-        }
-
         function qzDrawStrokePath(s) {
             const pts = s.points;
             if (!pts || pts.length < 2) return;
-            qzCanvasCtx.save();
-            qzCanvasCtx.globalCompositeOperation = 'source-over';
-            qzCanvasCtx.strokeStyle = s.color || '#000000';
-            qzCanvasCtx.lineWidth = s.width || 2;
-            qzCanvasCtx.beginPath();
-            qzCanvasCtx.moveTo(pts[0][0], pts[0][1]);
-            for (let i = 1; i < pts.length; i++) qzCanvasCtx.lineTo(pts[i][0], pts[i][1]);
-            qzCanvasCtx.stroke();
-            qzCanvasCtx.restore();
+            inkDrawStroke(qzCanvasCtx, pts, { color: s.color || '#000000', width: s.width || 2 });
         }
 
         function qzRedrawCanvas() {
@@ -36815,10 +37320,6 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             qzCanvasCtx.clearRect(0, 0, canvas.width, canvas.height);
             qzCanvasCtx.restore();
             for (let i = 0; i < qzStrokes.length; i++) qzDrawStrokePath(qzStrokes[i]);
-            if (qzDrawing && !qzEraserMode) {
-                qzCanvasCtx.beginPath();
-                qzCanvasCtx.moveTo(qzLastX, qzLastY);
-            }
         }
 
         function qzStrokeHitBySeg(s, x0, y0, x1, y1) {
@@ -36856,55 +37357,59 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             updateQzUndoRedoButtons();
         }
 
-        function qzStrokeBegin(x, y) {
+        let qzInkPen = null;
+
+        function qzStrokeBegin(e, toPoint) {
+            const [x, y] = toPoint(e);
             qzDrawing = true;
             qzLastX = x; qzLastY = y;
             if (qzEraserMode) {
                 qzEraseSession = [];
                 qzEraseAlong(x, y, x, y);
             } else {
-                qzCurrentStroke = { color: qzPenColor, width: 2, points: [[x, y]] };
-                qzCanvasCtx.beginPath();
-                qzCanvasCtx.moveTo(x, y);
+                qzCurrentStroke = { color: qzPenColor, width: 2, points: [] };
+                qzInkPen = beginInkStroke(e, {
+                    canvas: document.getElementById('nbQuizFsCanvas'),
+                    points: qzCurrentStroke.points, toPoint, style: qzCurrentStroke
+                });
             }
         }
 
-        function qzStrokeMove(x, y) {
-            if (!isFinite(x) || !isFinite(y)) return;
-            if (qzEraserMode) {
+        function qzStrokeMove(e, toPoint) {
+            if (qzInkPen) { qzInkPen.move(e); return; }
+            for (const sample of inkEventPoints(e)) {
+                const [x, y] = toPoint(sample);
+                if (!isFinite(x) || !isFinite(y)) continue;
                 if (qzEraseSession) qzEraseAlong(qzLastX, qzLastY, x, y);
                 qzLastX = x; qzLastY = y;
-            } else {
-                qzDrawSegmentTo(x, y);
-                if (qzCurrentStroke) qzCurrentStroke.points.push([x, y]);
             }
         }
 
         function qzStrokeEnd() {
             qzDrawing = false;
-            if (qzEraserMode) {
-                if (qzEraseSession && qzEraseSession.length) qzPushOp({ type: 'erase', removed: qzEraseSession });
-                qzEraseSession = null;
-            } else if (qzCurrentStroke) {
-                if (qzCurrentStroke.points.length >= 2) {
-                    qzCurrentStroke.bbox = exComputeBBox(qzCurrentStroke.points);
-                    qzStrokes.push(qzCurrentStroke);
-                    qzPushOp({ type: 'draw', stroke: qzCurrentStroke });
-                }
+            const pen = qzInkPen;
+            qzInkPen = null;
+            if (pen) pen.finish();
+            if (qzCurrentStroke) {
+                const stroke = qzCurrentStroke;
                 qzCurrentStroke = null;
+                if (stroke.points.length >= 2) {
+                    stroke.bbox = exComputeBBox(stroke.points);
+                    qzStrokes.push(stroke);
+                    qzDrawStrokePath(stroke);
+                    qzPushOp({ type: 'draw', stroke });
+                }
+            } else if (qzEraseSession) {
+                if (qzEraseSession.length) qzPushOp({ type: 'erase', removed: qzEraseSession });
+                qzEraseSession = null;
             }
         }
 
         function setupQzCanvas(canvas) {
             if (canvas._qzCleanup) { canvas._qzCleanup(); canvas._qzCleanup = null; }
             let activeId = null, rawSeen = false, rect = null;
-            const drawFromEvent = (ev) => { qzStrokeMove(ev.clientX - rect.left, ev.clientY - rect.top); };
-            const drawMove = (e) => {
-                let events = null;
-                try { events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch(err) {}
-                if (events && events.length) { for (const ev of events) drawFromEvent(ev); }
-                else drawFromEvent(e);
-            };
+            const toPoint = (ev) => [ev.clientX - rect.left, ev.clientY - rect.top];
+            const drawMove = (e) => qzStrokeMove(e, toPoint);
             const onDown = (e) => {
                 if (activeId !== null) return;
                 e.preventDefault();
@@ -36912,7 +37417,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 rawSeen = false;
                 rect = canvas.getBoundingClientRect();
                 try { canvas.setPointerCapture(e.pointerId); } catch(err) {}
-                qzStrokeBegin(e.clientX - rect.left, e.clientY - rect.top);
+                qzStrokeBegin(e, toPoint);
             };
             const onRaw = (e) => { if (!qzDrawing || e.pointerId !== activeId) return; rawSeen = true; drawMove(e); };
             const onMove = (e) => { if (!qzDrawing || e.pointerId !== activeId) return; if (rawSeen) return; e.preventDefault(); drawMove(e); };
@@ -36953,6 +37458,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             qzRedoStack = [];
             qzCurrentStroke = null;
             qzEraseSession = null;
+            if (qzInkPen) qzInkPen.cancel();
+            qzInkPen = null;
             qzDrawing = false;
             qzEraserMode = false;
             updateQzUndoRedoButtons();
@@ -37159,6 +37666,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             qzRestoringImage = null;
             const canvas = document.getElementById('nbQuizFsCanvas');
             if (canvas && canvas._qzCleanup) { canvas._qzCleanup(); canvas._qzCleanup = null; }
+            qzCanvasCtx = null;
+            inkReleaseCanvas(canvas);
             nbUpdateNativeSuspend();
         }
 
