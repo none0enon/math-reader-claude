@@ -100,8 +100,11 @@
                 if (manifest.status === 'deleting' || manifest.status === 'complete') {
                     throw new Error('Recording is not writable');
                 }
-                const blob = asBlob(value, manifest.mimeType);
-                if (!blob.size) return { index: manifest.chunkCount, manifest };
+                const source = asBlob(value, manifest.mimeType);
+                if (!source.size) return { index: manifest.chunkCount, manifest };
+                // Safari can ignore the bounds of a file slice when it stores one in
+                // IndexedDB and write the whole file instead, so store a copy of the bytes.
+                const blob = new Blob([await source.arrayBuffer()], { type: source.type });
                 const index = manifest.chunkCount;
                 const next = Object.assign({}, manifest, {
                     chunkCount: index + 1,

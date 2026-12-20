@@ -177,6 +177,7 @@ AI 识题完成前不要关闭任务页面。照片应尽量正对、无阴影�
 - **设置 → 数据管理 → 导出数据** 会打包元数据、原始资料、批注、讲义、课堂素材/录音、习题书写、笔记本和本机设置。
 - 打包在独立线程中逐条写入磁盘，资料再多也不会占满内存；进度显示在“导出数据”下方。iPad / iPhone 打包完成后会弹出窗口，选择 **存储到“文件”** 或 **直接下载**。
 - **导入数据** 会覆盖当前本地的书籍、笔记、课堂、习题、讲义和笔记本；导入前先备份目标设备。
+- 导入会先校验整个 ZIP，文件没拷完整或已损坏时直接提示，不改动现有数据；校验通过后逐条写入，大备份也不会占满内存。
 - ZIP 可能包含 API/R2 凭据、私人文档、聊天和录音，不要上传到公开网盘或 Issue。
 - **清除所有数据** 不可撤销，执行前务必确认 ZIP 可以正常保存。
 
@@ -355,7 +356,7 @@ Keep pages open until AI extraction finishes. Use clear, complete, upright photo
 
 Settings include user/AI profiles, notifications, photo retention, exercise time, Apple Pencil mode, E-Ink mode, writing-latency optimization, themes/backgrounds, and Chinese/English/French UI languages.
 
-**Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. It is written to disk record by record in a separate worker, so large libraries do not exhaust memory. On iPad and iPhone, choose **Save to Files** or **Download** when packing finishes. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
+**Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. It is written to disk record by record in a separate worker, so large libraries do not exhaust memory. On iPad and iPhone, choose **Save to Files** or **Download** when packing finishes. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. The whole ZIP is verified first; an incomplete or damaged file is rejected before any local data changes. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
 
 **Cloudflare R2 sync** is optional. Enter the access key, secret, endpoint, and bucket, test the connection, then use manual upload/restore or enable scheduled/on-change sync. API keys and the R2 configuration itself remain local and must be configured again on a new device. Keep a full ZIP for migrations; R2 should not be the only backup. Lecture reading progress is written locally while you read and uploaded once when you leave the lecture or the app goes to the background; lecture bodies are uploaded only after they are regenerated, so unchanged chapters are never re-sent.
 
