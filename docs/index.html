@@ -3269,6 +3269,50 @@
         }
         .toast.stream-notice.show { pointer-events: auto; }
 
+        /* 新版本提示 */
+        .app-update-bar {
+            position: fixed;
+            left: 50%;
+            bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+            transform: translateX(-50%);
+            display: none;
+            align-items: center;
+            gap: 10px;
+            max-width: calc(100vw - 32px);
+            padding: 8px 8px 8px 16px;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+            font-size: 14px;
+            white-space: nowrap;
+            z-index: 150;   /* 低于弹窗和全屏书写界面，不打断正在做的事 */
+        }
+        .app-update-bar.show { display: flex; }
+        .app-update-bar button { border: none; border-radius: 8px; font-size: 14px; cursor: pointer; }
+        .app-update-apply { min-height: 36px; padding: 0 14px; background: var(--accent); color: white; }
+        .app-update-dismiss { width: 36px; height: 36px; background: none; color: var(--text-muted); }
+
+        .backup-save-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+        .backup-save-actions.prefer-download { flex-direction: column-reverse; }
+        .backup-save-actions button {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .backup-save-actions:not(.prefer-download) #backupShareBtn,
+        .backup-save-actions.prefer-download #backupDownloadBtn {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: white;
+        }
+
         /* File drop zone */
         .drop-zone {
             border: 2px dashed var(--border-color);
@@ -5085,6 +5129,11 @@
 <body>
     <!-- Toast -->
     <div class="toast" id="toast"></div>
+    <div class="app-update-bar" id="appUpdateBar" role="status">
+        <span data-i18n="update_available">发现新版本</span>
+        <button class="app-update-apply" onclick="applyAppUpdate()" data-i18n="update_now">立即更新</button>
+        <button class="app-update-dismiss" onclick="dismissAppUpdate()" aria-label="关闭" data-i18n="close" data-i18n-attr="aria-label">&times;</button>
+    </div>
     <div class="toast stream-notice" id="aiStreamNotice" onclick="this.classList.remove('show')"></div>
 
     <!-- ==================== Page 1: Library ==================== -->
@@ -5969,6 +6018,20 @@
         <!-- Data Management -->
         <div class="settings-section">
             <div class="settings-section-title" data-i18n="data_management">数据管理</div>
+            <div class="setting-item" onclick="checkForAppUpdateManually()">
+                <div class="setting-item-left">
+                    <div class="setting-item-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                    </div>
+                    <div>
+                        <div class="setting-item-label" data-i18n="check_update">检查更新</div>
+                        <div class="setting-item-desc" id="appVersionDesc"></div>
+                    </div>
+                </div>
+                <div class="setting-item-right">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                </div>
+            </div>
             <div class="setting-item" onclick="showModal('r2ConfigModal');loadR2Config()">
                 <div class="setting-item-left">
                     <div class="setting-item-icon">
@@ -6034,7 +6097,7 @@
                     </div>
                     <div>
                         <div class="setting-item-label" data-i18n="export_data">导出数据</div>
-                        <div class="setting-item-desc" data-i18n="export_data_desc">导出完整 ZIP 备份</div>
+                        <div class="setting-item-desc" id="exportDataDesc" data-i18n="export_data_desc">导出完整 ZIP 备份</div>
                     </div>
                 </div>
                 <div class="setting-item-right">
@@ -6074,6 +6137,22 @@
     </div>
 
     <!-- ==================== AI Modal ==================== -->
+    <!-- 备份打包完成（iPad / iPhone） -->
+    <div class="modal-overlay" id="backupSaveModal" onclick="closeBackupDialog()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <span class="modal-title" data-i18n="backup_ready">备份已打包完成</span>
+                <button class="modal-close" onclick="closeBackupDialog()">&times;</button>
+            </div>
+            <div id="backupSaveInfo" style="font-size:13px;line-height:1.6;color:var(--text-secondary);word-break:break-word;"></div>
+            <div id="backupSaveHint" style="display:none;margin-top:8px;font-size:12px;color:var(--text-muted);" data-i18n="backup_large_hint">文件较大，建议直接下载。</div>
+            <div class="backup-save-actions" id="backupSaveActions">
+                <button id="backupShareBtn" onclick="shareBackupFile()" data-i18n="backup_save_to_files">存储到“文件”…</button>
+                <button id="backupDownloadBtn" onclick="downloadBackupFile()" data-i18n="backup_download">直接下载</button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="aiModal" onclick="hideModal('aiModal')">
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -7404,6 +7483,8 @@ generation_failed:'生成失败', network_api_retry:'请检查网络或 API 设�
             notification_lecture_sync_title:'讲义同步完成', notification_lecture_sync_body:'讲义已同步到云端', notification_abstract_sync_title:'摘要同步完成', notification_abstract_sync_body:'摘要已同步到云端', network_endpoint_cors_error:'网络、Endpoint 或 CORS 配置错误', permission_key_error:'权限或密钥错误', bucket_not_found:'未找到存储桶',
             local_recording_chunk_corrupt:'本地录音分块 {0} 损坏', recording_source_size_failed:'无法确认录音源文件大小', cloud_recording_manifest_invalid:'云端录音清单无效', cloud_recording_chunk_invalid:'云端录音分块 {0} 无效', cloud_recording_chunk_hash_failed:'云端录音分块 {0} 校验失败', delete_cloud_recording_manifest_failed:'删除云端录音清单失败：{0}', delete_cloud_recording_chunk_failed:'删除云端录音分块失败：{0}', delete_legacy_cloud_recording_failed:'删除旧版云端录音失败：{0}',
             confirm_empty_local_overwrite_cloud:'本地数据为空。确定要覆盖非空的云端数据吗？', upload_cancelled:'上传已取消', recording_not_fully_saved:'录音尚未完整保存：{0}', cloud_index_repaired:'云端索引已修复', count_lectures:'{0} 篇讲义', count_abstracts:'{0} 篇摘要', count_class_materials:'{0} 个课堂素材', count_exercise_files:'{0} 个习题文件', count_note_pages:'{0} 页笔记', count_note_media:'{0} 个笔记媒体', confirm_empty_cloud_overwrite_local:'云端数据为空。确定要覆盖本地数据吗？', restore_cancelled:'恢复已取消', restore_notebook_detail:'，另恢复 {0} 页笔记和 {1} 个媒体文件',
+            backup_progress:'正在打包… {0}%', backup_ready:'备份已打包完成', backup_save_to_files:'存储到“文件”…', backup_download:'直接下载', backup_large_hint:'文件较大，建议直接下载。', backup_no_space:'设备存储空间不足，无法生成备份', backup_worker_failed:'打包线程启动失败', backup_unreadable_detail:'（{0} 条记录无法读取，未包含）',
+            check_update:'检查更新', update_current_version:'当前版本：{0}', update_available:'发现新版本', update_now:'立即更新', update_checking:'正在检查更新…', update_latest:'已是最新版本', update_check_failed:'检查更新失败：', update_applying:'正在保存并更新…', update_failed:'更新失败：', update_with_apk:'随 APK 安装包更新', update_wait_recording:'正在录音，结束后再更新', update_wait_export:'正在导出备份，完成后再更新', update_wait_generating:'正在生成内容，完成后再更新', update_wait_sync:'正在同步，完成后再更新',
             backup_file_too_large:'备份文件过大', compressed_zip_unsupported:'不支持压缩格式的 ZIP 条目', zip_descriptor_unsupported:'不支持带数据描述符的 ZIP 条目', recording_backup_source_size_invalid:'录音备份源大小无效：{0}', recording_backup_manifest_invalid:'录音备份清单无效：{0}', recording_backup_chunk_missing:'录音 {0} 的第 {1} 个备份分块缺失', recording_backup_length_failed:'录音备份长度校验失败：{0}', unknown_recording_backup_source:'未知的录音备份源：{0}', legacy_recording_missing:'旧版录音缺失：{0}', recording_backup_chunk_length_failed:'录音备份分块长度校验失败：{0}', recording_backup_chunk_missing_simple:'录音备份分块缺失：{0}', recording_has_no_backup_data:'录音没有可备份的数据：{0}', stop_recording_before_backup:'请先停止录音再备份', packing_zip_backup:'正在打包 ZIP 备份…', recording_added_during_export:'导出期间新增的录音',
             export_local_files_detail:'（含 {0} 个本地文件）', export_missing_recordings_detail:'（另含 {0} 个补充录音）', export_failed:'导出失败：', confirm_import_zip_overwrite:'导入 ZIP 备份将覆盖当前数据，是否继续？', parsing_zip_backup:'正在解析 ZIP 备份…', backup_missing_metadata:'备份中缺少 metadata.json', missing_recordings_manifest_invalid:'补充录音清单无效', missing_recordings_manifest_invalid_id:'补充录音清单包含无效 ID', recording_backup_index_invalid:'录音备份索引无效', recording_backup_chunk_invalid:'录音 {0} 的第 {1} 个备份分块无效', import_complete_files:'导入完成，共恢复 {0} 个文件', import_failed:'导入失败：',
             indexeddb_unavailable:'IndexedDB 不可用', transaction_aborted:'事务被中止：{0}', unknown_reason:'未知原因', recording_transaction_failed:'录音事务失败', recording_transaction_aborted:'录音事务被中止', class_file_transaction_failed:'课堂文件事务失败', class_file_transaction_aborted:'课堂文件事务被中止', recording_storage_module_not_loaded:'录音存储模块未加载', class_lecture_content_empty:'课堂讲义内容为空', data_structure_corrupt:'数据结构损坏：books/papers 不是数组'
@@ -7426,6 +7507,8 @@ generation_failed:'Generation failed', network_api_retry:'Check your network or 
             notification_lecture_sync_title:'Lecture sync complete', notification_lecture_sync_body:'The lecture was synced to the cloud', notification_abstract_sync_title:'Abstract sync complete', notification_abstract_sync_body:'The abstract was synced to the cloud', network_endpoint_cors_error:'Network, endpoint, or CORS configuration error', permission_key_error:'Permission or credential error', bucket_not_found:'Bucket not found',
             local_recording_chunk_corrupt:'Local recording chunk {0} is corrupted', recording_source_size_failed:'Could not verify the recording source size', cloud_recording_manifest_invalid:'The cloud recording manifest is invalid', cloud_recording_chunk_invalid:'Cloud recording chunk {0} is invalid', cloud_recording_chunk_hash_failed:'Cloud recording chunk {0} failed verification', delete_cloud_recording_manifest_failed:'Failed to delete cloud recording manifest: {0}', delete_cloud_recording_chunk_failed:'Failed to delete cloud recording chunk: {0}', delete_legacy_cloud_recording_failed:'Failed to delete legacy cloud recording: {0}',
             confirm_empty_local_overwrite_cloud:'Local data is empty. Overwrite non-empty cloud data?', upload_cancelled:'Upload cancelled', recording_not_fully_saved:'Recording is not fully saved: {0}', cloud_index_repaired:'Cloud index repaired', count_lectures:'{0} lectures', count_abstracts:'{0} abstracts', count_class_materials:'{0} class materials', count_exercise_files:'{0} exercise files', count_note_pages:'{0} note pages', count_note_media:'{0} note media files', confirm_empty_cloud_overwrite_local:'Cloud data is empty. Overwrite local data?', restore_cancelled:'Restore cancelled', restore_notebook_detail:', plus {0} note pages and {1} media files',
+            backup_progress:'Packing… {0}%', backup_ready:'Backup is ready', backup_save_to_files:'Save to Files…', backup_download:'Download', backup_large_hint:'This file is large. Downloading is recommended.', backup_no_space:'Not enough device storage to create the backup', backup_worker_failed:'The backup worker could not start', backup_unreadable_detail:' ({0} unreadable records were left out)',
+            check_update:'Check for Updates', update_current_version:'Current version: {0}', update_available:'A new version is available', update_now:'Update now', update_checking:'Checking for updates…', update_latest:'You have the latest version', update_check_failed:'Update check failed: ', update_applying:'Saving and updating…', update_failed:'Update failed: ', update_with_apk:'Updated together with the APK', update_wait_recording:'Recording in progress. Update after it ends', update_wait_export:'Backup in progress. Update after it finishes', update_wait_generating:'Content is being generated. Update after it finishes', update_wait_sync:'Sync in progress. Update after it finishes',
             backup_file_too_large:'Backup file is too large', compressed_zip_unsupported:'Compressed ZIP entries are not supported', zip_descriptor_unsupported:'ZIP data descriptors are not supported', recording_backup_source_size_invalid:'Invalid recording backup source size: {0}', recording_backup_manifest_invalid:'Invalid recording backup manifest: {0}', recording_backup_chunk_missing:'Backup chunk {1} is missing for recording {0}', recording_backup_length_failed:'Recording backup length verification failed: {0}', unknown_recording_backup_source:'Unknown recording backup source: {0}', legacy_recording_missing:'Legacy recording is missing: {0}', recording_backup_chunk_length_failed:'Recording backup chunk length verification failed: {0}', recording_backup_chunk_missing_simple:'Recording backup chunk is missing: {0}', recording_has_no_backup_data:'Recording has no data to back up: {0}', stop_recording_before_backup:'Stop recording before creating a backup', packing_zip_backup:'Packing ZIP backup…', recording_added_during_export:'Recording added during export',
             export_local_files_detail:' ({0} local files included)', export_missing_recordings_detail:' ({0} supplemental recordings included)', export_failed:'Export failed: ', confirm_import_zip_overwrite:'Importing this ZIP backup will overwrite current data. Continue?', parsing_zip_backup:'Parsing ZIP backup…', backup_missing_metadata:'metadata.json is missing from the backup', missing_recordings_manifest_invalid:'Supplemental recording manifest is invalid', missing_recordings_manifest_invalid_id:'Supplemental recording manifest contains an invalid ID', recording_backup_index_invalid:'Recording backup index is invalid', recording_backup_chunk_invalid:'Backup chunk {1} is invalid for recording {0}', import_complete_files:'Import complete: {0} files restored', import_failed:'Import failed: ',
             indexeddb_unavailable:'IndexedDB is unavailable', transaction_aborted:'Transaction aborted: {0}', unknown_reason:'Unknown reason', recording_transaction_failed:'Recording transaction failed', recording_transaction_aborted:'Recording transaction was aborted', class_file_transaction_failed:'Class file transaction failed', class_file_transaction_aborted:'Class file transaction was aborted', recording_storage_module_not_loaded:'Recording storage module is not loaded', class_lecture_content_empty:'Class lecture content is empty', data_structure_corrupt:'Corrupted data structure: books/papers must be arrays'
@@ -7448,6 +7531,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             notification_lecture_sync_title:'Synchronisation du cours terminée', notification_lecture_sync_body:'Le cours a été synchronisé dans le cloud', notification_abstract_sync_title:'Synchronisation du résumé terminée', notification_abstract_sync_body:'Le résumé a été synchronisé dans le cloud', network_endpoint_cors_error:'Erreur de réseau, d’endpoint ou de configuration CORS', permission_key_error:'Erreur d’autorisation ou d’identifiants', bucket_not_found:'Bucket introuvable',
             local_recording_chunk_corrupt:"Le segment local d’enregistrement {0} est corrompu", recording_source_size_failed:"Impossible de vérifier la taille de l’enregistrement source", cloud_recording_manifest_invalid:"Le manifeste cloud de l’enregistrement est invalide", cloud_recording_chunk_invalid:'Le segment cloud {0} est invalide', cloud_recording_chunk_hash_failed:'Échec de vérification du segment cloud {0}', delete_cloud_recording_manifest_failed:'Échec de suppression du manifeste cloud : {0}', delete_cloud_recording_chunk_failed:'Échec de suppression du segment cloud : {0}', delete_legacy_cloud_recording_failed:"Échec de suppression de l’ancien enregistrement cloud : {0}",
             confirm_empty_local_overwrite_cloud:'Les données locales sont vides. Remplacer les données cloud non vides ?', upload_cancelled:'Envoi annulé', recording_not_fully_saved:"L’enregistrement n’est pas entièrement sauvegardé : {0}", cloud_index_repaired:'Index cloud réparé', count_lectures:'{0} cours', count_abstracts:'{0} résumés', count_class_materials:'{0} supports de cours', count_exercise_files:'{0} fichiers d’exercices', count_note_pages:'{0} pages de notes', count_note_media:'{0} médias de notes', confirm_empty_cloud_overwrite_local:'Les données cloud sont vides. Remplacer les données locales ?', restore_cancelled:'Restauration annulée', restore_notebook_detail:', plus {0} pages de notes et {1} médias',
+            backup_progress:'Création… {0} %', backup_ready:'La sauvegarde est prête', backup_save_to_files:'Enregistrer dans Fichiers…', backup_download:'Télécharger', backup_large_hint:'Fichier volumineux : le téléchargement est recommandé.', backup_no_space:'Espace insuffisant pour créer la sauvegarde', backup_worker_failed:'Impossible de lancer la création de la sauvegarde', backup_unreadable_detail:' ({0} éléments illisibles non inclus)',
+            check_update:'Rechercher des mises à jour', update_current_version:'Version actuelle : {0}', update_available:'Nouvelle version disponible', update_now:'Mettre à jour', update_checking:'Recherche de mises à jour…', update_latest:'Vous avez la dernière version', update_check_failed:'Échec de la recherche : ', update_applying:'Enregistrement et mise à jour…', update_failed:'Échec de la mise à jour : ', update_with_apk:'Mis à jour avec l’APK', update_wait_recording:'Enregistrement audio en cours. Mettez à jour ensuite', update_wait_export:'Sauvegarde en cours. Mettez à jour ensuite', update_wait_generating:'Génération en cours. Mettez à jour ensuite', update_wait_sync:'Synchronisation en cours. Mettez à jour ensuite',
             backup_file_too_large:'Le fichier de sauvegarde est trop volumineux', compressed_zip_unsupported:'Les entrées ZIP compressées ne sont pas prises en charge', zip_descriptor_unsupported:'Les descripteurs de données ZIP ne sont pas pris en charge', recording_backup_source_size_invalid:'Taille de source de sauvegarde invalide : {0}', recording_backup_manifest_invalid:'Manifeste de sauvegarde invalide : {0}', recording_backup_chunk_missing:"Le segment {1} de l’enregistrement {0} manque dans la sauvegarde", recording_backup_length_failed:'Échec de vérification de la longueur de la sauvegarde : {0}', unknown_recording_backup_source:'Source de sauvegarde inconnue : {0}', legacy_recording_missing:'Ancien enregistrement manquant : {0}', recording_backup_chunk_length_failed:'Échec de vérification de la longueur du segment : {0}', recording_backup_chunk_missing_simple:'Segment de sauvegarde manquant : {0}', recording_has_no_backup_data:"L’enregistrement ne contient aucune donnée à sauvegarder : {0}", stop_recording_before_backup:"Arrêtez l’enregistrement avant de créer une sauvegarde", packing_zip_backup:'Création de la sauvegarde ZIP…', recording_added_during_export:'Enregistrement ajouté pendant l’exportation',
             export_local_files_detail:' ({0} fichiers locaux inclus)', export_missing_recordings_detail:' ({0} enregistrements supplémentaires inclus)', export_failed:"Échec de l’exportation : ", confirm_import_zip_overwrite:'Importer cette sauvegarde ZIP remplacera les données actuelles. Continuer ?', parsing_zip_backup:'Analyse de la sauvegarde ZIP…', backup_missing_metadata:'metadata.json manque dans la sauvegarde', missing_recordings_manifest_invalid:'Le manifeste des enregistrements supplémentaires est invalide', missing_recordings_manifest_invalid_id:'Le manifeste contient un identifiant invalide', recording_backup_index_invalid:"L’index de sauvegarde des enregistrements est invalide", recording_backup_chunk_invalid:'Le segment {1} de l’enregistrement {0} est invalide', import_complete_files:'Importation terminée : {0} fichiers restaurés', import_failed:"Échec de l’importation : ",
             indexeddb_unavailable:'IndexedDB est indisponible', transaction_aborted:'Transaction interrompue : {0}', unknown_reason:'Raison inconnue', recording_transaction_failed:"Échec de la transaction d’enregistrement", recording_transaction_aborted:"La transaction d’enregistrement a été interrompue", class_file_transaction_failed:'Échec de la transaction du fichier de cours', class_file_transaction_aborted:'La transaction du fichier de cours a été interrompue', recording_storage_module_not_loaded:"Le module de stockage des enregistrements n’est pas chargé", class_lecture_content_empty:'Le contenu du cours est vide', data_structure_corrupt:'Structure de données corrompue : books/papers doivent être des tableaux'
@@ -7693,6 +7778,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             currentLang = lang;
             localStorage.setItem('mathreader_lang', lang);
             applyI18n();
+            renderAppVersion();
             const aiNameInput = document.getElementById('aiName');
             if (aiNameInput && !appData.settings?.aiName) aiNameInput.value = i18n('ai_assistant');
             updateStorageStatusUI();
@@ -7809,6 +7895,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 try { exFlushCurrentPosition(); } catch (e) {}
                 try { nbFlushPositionSync(); } catch (e) {}
                 try { flushLectureProgressSync(); } catch (e) {}
+                try { if (_draftSaveTimer) { clearTimeout(_draftSaveTimer); _draftSaveTimer = null; saveDraft(); } } catch (e) {}
+                try { if (_lectureDraftSaveTimer) { clearTimeout(_lectureDraftSaveTimer); _lectureDraftSaveTimer = null; saveLectureDraft(); } } catch (e) {}
+                try { flushReaderInk(); } catch (e) {}
+                try { flushBlobSave(); } catch (e) {}
+                try { inkLive.release(); } catch (e) {}
                 try {
                     if (classroomRecordingState?.recorder?.state === 'recording') {
                         classroomRecordingState.recorder.requestData();
@@ -7929,6 +8020,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // ==================== IndexedDB for large files ====================
         let fileDB = null;
         let fileDBReady = false;
+        // 已写入 IndexedDB 的批注、草稿和截图：key → 写入时的内容引用，内容没变就不再重写
+        const savedBlobRefs = new Map();
         
         function initFileDB() {
             return new Promise((resolve, reject) => {
@@ -7977,6 +8070,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
         
         async function saveFileData(id, data) {
+            savedBlobRefs.delete(id);
             if (!await ensureFileDB()) throw new Error(i18n('indexeddb_unavailable'));
             return new Promise((resolve, reject) => {
                 try {
@@ -8053,6 +8147,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
         
         async function deleteFileData(id) {
+            savedBlobRefs.delete(id);
             if (!await ensureFileDB()) return;
             return new Promise((resolve, reject) => {
                 try {
@@ -8577,20 +8672,30 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         function draftCanvasKey(docId) { return 'draft_canvas_' + docId; }
         function screenshotKey(docId) { return 'screenshot_' + docId; }
 
+        // 每条大数据的身份，恢复时据此对应，不依赖下标。每页只有一份手写批注，重写后仍是同一条
+        function annotationBlobId(a) {
+            return a.type === 'drawing' ? `drawing|${a.page}` : `${a.type}|${a.page}|${a.createdAt}`;
+        }
+        const annotationBlobRefs = annotations => annotations.flatMap(a => [a.data, a.canvasData]);
+        const sameBlobRefs = (a, b) => !!a && a.length === b.length && a.every((value, i) => value === b[i]);
+
         // 保存单个文档的标注大数据到 IDB
         async function saveAnnotationBlobsToIDB(docId, annotations) {
             if (!annotations || annotations.length === 0) return;
-            // 提取大数据：{ index -> { data?, canvasData? } }
+            const refs = annotationBlobRefs(annotations);
+            if (sameBlobRefs(savedBlobRefs.get(annoKey(docId)), refs)) return;
+            // 提取大数据：{ index -> { id, data?, canvasData? } }
             const blobs = {};
             annotations.forEach((a, i) => {
                 if (a.data || a.canvasData) {
-                    blobs[i] = {};
+                    blobs[i] = { id: annotationBlobId(a) };
                     if (a.data) blobs[i].data = a.data;
                     if (a.canvasData) blobs[i].canvasData = a.canvasData;
                 }
             });
             if (Object.keys(blobs).length > 0) {
                 await saveFileData(annoKey(docId), JSON.stringify(blobs));
+                savedBlobRefs.set(annoKey(docId), refs);
             }
         }
 
@@ -8601,12 +8706,17 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const raw = await getFileData(annoKey(docId));
                 if (!raw) return;
                 const blobs = JSON.parse(raw);
+                const byId = new Map(Object.values(blobs).filter(blob => blob.id).map(blob => [blob.id, blob]));
+                let unchanged = true;
                 annotations.forEach((a, i) => {
-                    if (blobs[i]) {
-                        if (blobs[i].data && !a.data) a.data = blobs[i].data;
-                        if (blobs[i].canvasData && !a.canvasData) a.canvasData = blobs[i].canvasData;
-                    }
+                    // 旧版记录没有 id，按下标对应
+                    const blob = byId.size ? byId.get(annotationBlobId(a)) : blobs[i];
+                    if (!blob) { if (a.data || a.canvasData) unchanged = false; return; }
+                    if (blob.data && !a.data) a.data = blob.data;
+                    if (blob.canvasData && !a.canvasData) a.canvasData = blob.canvasData;
+                    if (a.data !== blob.data || a.canvasData !== blob.canvasData) unchanged = false;
                 });
+                if (unchanged) savedBlobRefs.set(annoKey(docId), annotationBlobRefs(annotations));
             } catch(e) {
                 console.warn('[restoreAnnotationBlobs] 失败:', docId, e);
             }
@@ -8614,8 +8724,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 保存草稿画布到 IDB
         async function saveDraftCanvasToIDB(docId, canvasDataUrl) {
-            if (!canvasDataUrl) return;
+            if (!canvasDataUrl || savedBlobRefs.get(draftCanvasKey(docId)) === canvasDataUrl) return;
             await saveFileData(draftCanvasKey(docId), canvasDataUrl);
+            savedBlobRefs.set(draftCanvasKey(docId), canvasDataUrl);
         }
 
         // 从 IDB 加载草稿画布
@@ -8625,8 +8736,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 保存截图到 IDB
         async function saveScreenshotToIDB(docId, screenshotData) {
-            if (!screenshotData) return;
+            if (!screenshotData || savedBlobRefs.get(screenshotKey(docId)) === screenshotData) return;
             await saveFileData(screenshotKey(docId), screenshotData);
+            savedBlobRefs.set(screenshotKey(docId), screenshotData);
         }
 
         // 从 IDB 加载截图
@@ -8700,7 +8812,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!doc.screenshot && doc.id) {
                     try {
                         const ss = await getScreenshotFromIDB(doc.id);
-                        if (ss) doc.screenshot = ss;
+                        if (ss) { doc.screenshot = ss; savedBlobRefs.set(screenshotKey(doc.id), ss); }
                     } catch(e) {}
                 }
             }
@@ -8711,7 +8823,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     if (draft && !draft.canvas) {
                         try {
                             const cv = await getDraftCanvasFromIDB(docId);
-                            if (cv) draft.canvas = cv;
+                            if (cv) { draft.canvas = cv; savedBlobRefs.set(draftCanvasKey(docId), cv); }
                         } catch(e) {}
                     }
                 }
@@ -8751,7 +8863,32 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         }
 
-        // saveData 时异步保存标注大数据到 IDB
+        // saveData 之后合并写入：连续书写时最多每 6 秒写一次，同一时间只有一次写入，
+        // 否则每一笔都会在内存里多出一份整本书的批注
+        let blobSaveTimer = null, blobSaveDeadline = 0, blobSaveRunning = null, blobSaveAgain = false;
+        function scheduleBlobSave() {
+            const now = Date.now();
+            if (!blobSaveDeadline) blobSaveDeadline = now + 6000;
+            clearTimeout(blobSaveTimer);
+            blobSaveTimer = setTimeout(flushBlobSave, Math.max(0, Math.min(1500, blobSaveDeadline - now)));
+        }
+        function flushBlobSave() {
+            clearTimeout(blobSaveTimer);
+            blobSaveDeadline = 0;
+            if (blobSaveRunning) { blobSaveAgain = true; return blobSaveRunning; }
+            blobSaveRunning = (async () => {
+                try {
+                    do { blobSaveAgain = false; await saveBlobsToIDB(); } while (blobSaveAgain);
+                } catch (e) {
+                    console.warn('[saveData] blobs 写入 IndexedDB 失败:', e);
+                } finally {
+                    blobSaveRunning = null;
+                }
+            })();
+            return blobSaveRunning;
+        }
+
+        // 把有变化的标注大数据、草稿画布和截图写入 IDB
         async function saveBlobsToIDB() {
             const allDocs = [...(appData.books || []), ...(appData.papers || []), ...(appData.archived || [])];
             for (const doc of allDocs) {
@@ -8914,12 +9051,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 节流备份到 IndexedDB（每 30 秒最多一次）
         let _lastBackupTime = 0;
         let _localBackupCounts = null; // 主备份的核心数据量缓存（null = 尚未读取）
-        function backupAppDataToIDB() {
+        function backupAppDataToIDB(stripped = null) {
             const now = Date.now();
             if (now - _lastBackupTime < 30000) return;
             _lastBackupTime = now;
             // 在 stringify 阶段直接排除大文件字段，避免先复制再删除造成峰值内存翻倍。
-            const toBackup = JSON.parse(JSON.stringify(appData, (key, value) => key === 'data' ? undefined : value));
+            const toBackup = stripped || JSON.parse(JSON.stringify(appData, (key, value) => key === 'data' ? undefined : value));
             toBackup.books.forEach(b => delete b.data);
             toBackup.papers.forEach(p => delete p.data);
             toBackup.archived.forEach(a => delete a.data);
@@ -8993,6 +9130,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         let _exercisesDataSavePromise = Promise.resolve(true);
 
         function saveData() {
+            encodePendingReaderInk();
             // 保存时不包含data字段（大文件数据在IndexedDB）
             // Strip large in-memory data BEFORE JSON.stringify to prevent OOM
             // on devices with limited WebView heap (e.g. Boox e-readers).
@@ -9003,6 +9141,35 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             (appData.books || []).forEach(b => _stash(b, 'data'));
             (appData.papers || []).forEach(p => _stash(p, 'data'));
             (appData.archived || []).forEach(a => _stash(a, 'data'));
+            // 批注图片、草稿画布、截图、讲义正文和习题手写都另存 IndexedDB，先摘下来再复制，
+            // 否则每次保存都要在内存里多复制一份全部手写内容
+            [...(appData.books || []), ...(appData.papers || []), ...(appData.archived || [])].forEach(doc => {
+                ['screenshot', 'aiAbstract', '_abstractCache'].forEach(key => _stash(doc, key));
+                (doc.annotations || []).forEach(a => {
+                    if (a.canvasData) a._hasCanvasData = true;
+                    _stash(a, 'data');
+                    _stash(a, 'canvasData');
+                });
+            });
+            Object.values(appData.drafts || {}).forEach(draft => {
+                if (draft && typeof draft === 'object') _stash(draft, 'canvas');
+            });
+            Object.values(appData.lectures || {}).forEach(lecture => (lecture?.chapters || []).forEach(chapter => {
+                _stash(chapter, 'content');
+                _stash(chapter, '_contentCache');
+            }));
+            const _stashExercise = item => {
+                _stash(item, 'userDrawing');
+                _stash(item, 'userDrawingExtra');
+                (item?.redoDrawings || []).forEach(redo => { _stash(redo, 'drawing'); _stash(redo, 'extra'); });
+            };
+            (appData.exercises?.folders || []).forEach(folder => (folder.tasks || []).forEach(task => {
+                (task.questions || []).forEach(_stashExercise);
+                (task.sourceFiles || []).forEach(file => _stash(file, 'data'));
+            }));
+            Object.values(appData.exercises?.wrongByFolder || {}).forEach(tasks =>
+                (tasks || []).forEach(task => (task.questions || []).forEach(_stashExercise)));
+            Object.values(appData.exercises?.archivedWrong || {}).forEach(items => (items || []).forEach(_stashExercise));
             ['courses', 'seminars'].forEach(listKey => {
                 (appData.classroom?.[listKey] || []).forEach(folder => {
                     (folder.sessions || []).forEach(session => {
@@ -9040,7 +9207,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             // 剔除标注大数据、草稿画布、截图（已迁移到 IndexedDB）
             stripBlobsFromSaveData(toSave);
             // 习题数据完全存入 IndexedDB，不放 localStorage
-            const exercisesToIDB = toSave.exercises ? JSON.parse(JSON.stringify(toSave.exercises)) : null;
+            const exercisesToIDB = toSave.exercises || null;
             delete toSave.exercises;
             if (exercisesToIDB) {
                 // 剔除 userDrawing / sourceFiles.data 等大字段再存 IDB
@@ -9083,11 +9250,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 showToast(i18n('toast_storage_full'));
             }
             // 异步保存标注大数据、草稿画布、截图到 IndexedDB
-            saveBlobsToIDB().catch(e => {
-                console.warn('[saveData] blobs 写入 IndexedDB 失败:', e);
-            });
-            // 异步备份到 IndexedDB（双保险）
-            backupAppDataToIDB();
+            scheduleBlobSave();
+            // 异步备份到 IndexedDB（双保险）；toSave 已剔除全部大数据，直接复用
+            backupAppDataToIDB(toSave);
             return metadataSaved;
         }
 
@@ -9296,7 +9461,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 1. Safari 给出的笔坐标可能取整到 CSS 像素，直接连线会走成台阶 → createInkSmoother
         // 2. 逐段 stroke 会把接头处的抗锯齿边缘反复叠加成硬边 → inkLive 每帧把整笔作为一条路径重画
         // 3. 画布像素少于屏幕像素，或整页太大只能降分辨率 → inkFitWindow 只为可见区域分配画布
-        const INK_MAX_WINDOW_PIXELS = 12 * 1024 * 1024;   // 低于 iOS 单画布 16M 像素的上限
+        const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
         // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身
         function inkEventPoints(e) {
@@ -9460,7 +9625,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 传入 onSegment(from, to) 时不用实时层，由调用方逐段直接绘制（橡皮、低延迟画布）。
         function beginInkStroke(e, { canvas, points, toPoint, style, scale = 1, onSegment = null }) {
             const smoother = createInkSmoother(e);
-            const at = (x, y) => toPoint({ clientX: x, clientY: y });
+            // 坐标保留两位小数：足够精确，也不会让保存的笔迹数据成倍变大
+            const round = v => Math.round(v * 100) / 100;
+            const at = (x, y) => {
+                const p = toPoint({ clientX: x, clientY: y });
+                return Array.isArray(p) ? p.map(round) : { x: round(p.x), y: round(p.y) };
+            };
             let drawn = at(e.clientX, e.clientY);
             points.push(drawn);
             // 触控笔点一下也是一笔（小数点、i 上的点）；手指和鼠标点一下仍不落墨
@@ -9503,7 +9673,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 把画布铺到内容区（width × height，CSS px）上，像素密度与屏幕一致。
         // 整页超过像素预算时，画布只覆盖滚动容器里可见的部分和四周的余量，滚出余量后再移动。
         // 画布被移动或重置时返回 true，调用方需要重绘。画布的父元素必须是内容区本身（定位元素，随 scroller 滚动）。
-        function inkFitWindow(canvas, scroller, width, height, maxDpr = 3) {
+        function inkFitWindow(canvas, scroller, width, height, { maxDpr = 3, maxPixels = INK_MAX_WINDOW_PIXELS } = {}) {
             const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
             width = Math.max(1, Math.round(width));
             height = Math.max(1, Math.round(height));
@@ -9511,7 +9681,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const sameContent = old && old.width === width && old.height === height && old.dpr === dpr;
             let x = 0, y = 0, w = width, h = height;
             if (!sameContent) inkLive.release();   // 旧尺寸下的实时层会撑大滚动范围
-            if (width * height * dpr * dpr > INK_MAX_WINDOW_PIXELS) {
+            if (width * height * dpr * dpr > maxPixels) {
                 const box = canvas.parentElement.getBoundingClientRect();
                 const view = scroller.getBoundingClientRect();
                 const left = view.left - box.left - canvas.parentElement.clientLeft;
@@ -9529,7 +9699,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (sameContent && old.w === width && old.h === height) return false;
                 canvas._inkWindow = { x, y, w, h, width, height, dpr };
             }
-            const k = Math.min(dpr, Math.sqrt(INK_MAX_WINDOW_PIXELS / (w * h)));
+            const k = Math.min(dpr, Math.sqrt(maxPixels / (w * h)));
             const pixelW = Math.max(1, Math.round(w * k)), pixelH = Math.max(1, Math.round(h * k));
             if (canvas.width !== pixelW) canvas.width = pixelW;
             if (canvas.height !== pixelH) canvas.height = pixelH;
@@ -9539,6 +9709,14 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             canvas.style.width = w + 'px';
             canvas.style.height = h + 'px';
             return true;
+        }
+
+        // 界面关闭后立刻归还画布内存：Safari 不会因为画布隐藏或移出页面就及时回收
+        function inkReleaseCanvas(canvas) {
+            inkLive.release();
+            if (!canvas) return;
+            canvas.width = canvas.height = 0;
+            canvas._inkWindow = null;
         }
 
         // 取上下文并设好变换：之后直接用笔迹坐标绘制。scaleX/Y 为一个坐标单位对应的 CSS 像素
@@ -9716,6 +9894,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     redraw();
                     changed();
                 },
+                // 面板收起后归还画布内存，下次 layout 会重新分配并重绘
+                release() {
+                    pad.cancel();
+                    inkReleaseCanvas(canvas);
+                },
                 redo() {
                     pad.cancel();
                     if (!redoStack.length) return;
@@ -9847,6 +10030,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 saveDraft();
             }
             document.getElementById('draftPanel').classList.remove('show');
+            if (draftPad) draftPad.release();
             if (document.body.classList.contains('page2-active')) {
                 document.getElementById('draftMiniBar').style.display = 'block';
             }
@@ -9874,7 +10058,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         let _draftSaveTimer = null;
         function debouncedSaveDraft() {
             if (_draftSaveTimer) clearTimeout(_draftSaveTimer);
-            _draftSaveTimer = setTimeout(() => { saveDraft(); }, 1000);
+            _draftSaveTimer = setTimeout(() => { _draftSaveTimer = null; saveDraft(); }, 1000);
         }
 
         function saveDraft() {
@@ -10854,8 +11038,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             try { return !!window.BooxDownloadNative; } catch (e) { return false; }
         })();
         const READER_MAX_CANVAS_PIXELS = (READER_ANDROID_HOST ? 2 : 4) * 1024 * 1024;
-        // 批注层只在页面有笔迹时才分配像素（见 allocateReaderInk），省下的内存用来提高笔迹清晰度
+        // 批注层只在页面有笔迹时才分配像素。离当前页最近的两页按屏幕清晰度，其余页用低密度，
+        // 这样整本书都写满批注时，批注层总内存也不会超过两张清晰画布加几张小画布。
         const READER_MAX_INK_PIXELS = READER_ANDROID_HOST ? READER_MAX_CANVAS_PIXELS : 8 * 1024 * 1024;
+        const READER_FAR_INK_PIXELS = 2 * 1024 * 1024;
+        const READER_SHARP_INK_PAGES = 2;
         let renderedPages = new Set();
         let pageElements = {};
         let isRenderingAllPages = false;
@@ -11044,15 +11231,32 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return { width, height };
         }
 
-        // 首次落笔、插图或载入已有批注时才给批注层分配像素；空白页只占 1 像素
+        // 首次落笔、插图或载入已有批注时才给批注层分配像素；空白页只占 1 像素。
+        // 返回后该页一定是清晰版，可以落笔或保存
         function allocateReaderInk(state) {
-            if (state.allocated) return;
             state.allocated = true;
-            const { width, height } = readerBackingSize(state.viewport, READER_MAX_INK_PIXELS);
-            state.canvas.width = width;
-            state.canvas.height = height;
-            state.ctx.setTransform(width / Math.max(1, state.viewport.width), 0, 0,
-                height / Math.max(1, state.viewport.height), 0, 0);
+            balanceReaderInk(state);
+        }
+
+        // 按离当前页的远近重新分配像素；focus 为正在书写或保存的页，优先保持清晰
+        function balanceReaderInk(focus = null) {
+            // 另一页正在落笔时只处理 focus，不动正在画的画布
+            const states = !activePenStroke ? [...readerDrawingStates.values()] : focus ? [focus] : [];
+            const distance = state => state === focus ? -1 : Math.abs(state.pageNum - currentPage);
+            states.filter(state => state.allocated)
+                .sort((a, b) => distance(a) - distance(b))
+                .map((state, i) => ({ state, pixels: i < READER_SHARP_INK_PAGES ? READER_MAX_INK_PIXELS : READER_FAR_INK_PIXELS }))
+                .reverse()   // 先缩小远处的页，再放大近处的页，避免同时占用
+                .forEach(({ state, pixels }) => {
+                    const { width, height } = readerBackingSize(state.viewport, pixels);
+                    if (state.canvas.width === width && state.canvas.height === height) return;
+                    encodePendingReaderInk(state.pageNum);   // 缩小前先按清晰版存好
+                    state.canvas.width = width;
+                    state.canvas.height = height;
+                    state.ctx.setTransform(width / Math.max(1, state.viewport.width), 0, 0,
+                        height / Math.max(1, state.viewport.height), 0, 0);
+                    redrawReaderDrawingState(state, false);
+                });
         }
 
         async function renderSinglePage(pageNum) {
@@ -11227,6 +11431,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (pageNum === currentPage || (activePenStroke && activePenStroke.pageNum === pageNum)) return;
             const drawingState = readerDrawingStates.get(pageNum);
             if (drawingState && drawingState.pendingSave) return;
+            flushReaderInk();
 
             const placeholder = pageData.placeholder;
             placeholder.querySelectorAll('canvas').forEach(canvas => {
@@ -11253,6 +11458,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function releaseAllReaderCanvases() {
+            flushReaderInk();
             Object.values(pageElements || {}).forEach(pageData => {
                 if (!pageData || !pageData.placeholder) return;
                 if (pageData.renderCanvas) {
@@ -11747,6 +11953,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
             if (newCurrentPage !== currentPage) {
                 currentPage = newCurrentPage;
+                balanceReaderInk();
                 document.getElementById('pageInfo').textContent = `${currentPage} / ${totalPages}`;
                 
                 // 恢复阅读进度期间不要把当前滚动位置覆盖写回 doc.currentPage
@@ -11947,10 +12154,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const doc = ensureDocAnnotations(docId);
             if (!doc) return;
             // Remove old drawing for this page (only keep latest)
-            if (type === 'drawing') {
-                doc.annotations = doc.annotations.filter(a => !(a.page === page && a.type === 'drawing'));
-            }
-            doc.annotations.push({ page, type, data, createdAt: new Date().toISOString() });
+            const entry = { page, type, data, createdAt: new Date().toISOString() };
+            // 原位替换：IndexedDB 里的大数据按下标对应，顺序不变才不会错位
+            const index = type === 'drawing' ? doc.annotations.findIndex(a => a.page === page && a.type === 'drawing') : -1;
+            if (index >= 0) doc.annotations[index] = entry;
+            else doc.annotations.push(entry);
             doc.annotationsUpdatedAt = Date.now();
         }
 
@@ -11998,9 +12206,45 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 drawingState.pendingSave = true;
                 return;
             }
-            const dataUrl = annoCanvas.toDataURL('image/png');
-            setDocAnnotation(currentDoc.id, pageNum, 'drawing', dataUrl);
-            saveData();
+            const pending = readerInkSaves.get(pageNum);
+            if (pending) clearTimeout(pending.timer);
+            readerInkSaves.set(pageNum, {
+                docId: currentDoc.id,
+                canvas: annoCanvas,
+                timer: setTimeout(() => saveReaderInkWhenIdle(pageNum), 800)
+            });
+        }
+
+        // 整页编码 PNG 要复制一遍全部像素，所以等停笔再做，连续书写只编码一次。
+        // 翻页、切换文档、同步、导出和退到后台之前都会先调用 flushReaderInk。
+        const readerInkSaves = new Map();   // pageNum → { docId, canvas, timer }
+
+        function saveReaderInkWhenIdle(pageNum) {
+            const pending = readerInkSaves.get(pageNum);
+            if (!pending) return;
+            if (activePenStroke) {
+                pending.timer = setTimeout(() => saveReaderInkWhenIdle(pageNum), 800);
+                return;
+            }
+            flushReaderInk();
+        }
+
+        // 把等待保存的批注写入文档对象；不传页码时处理全部。返回是否有更新
+        function encodePendingReaderInk(onlyPage = null) {
+            let changed = false;
+            for (const [pageNum, { docId, canvas, timer }] of [...readerInkSaves]) {
+                if (onlyPage !== null && pageNum !== onlyPage) continue;
+                clearTimeout(timer);
+                readerInkSaves.delete(pageNum);
+                if (canvas.width <= 1) continue;
+                setDocAnnotation(docId, pageNum, 'drawing', canvas.toDataURL('image/png'));
+                changed = true;
+            }
+            return changed;
+        }
+
+        function flushReaderInk() {
+            if (encodePendingReaderInk()) saveData();
         }
 
         // 旧接口，作用于 currentAnnoCanvas（保持兼容，用在导出等路径）
@@ -12028,6 +12272,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             state.operations.splice(operationIndex, 1);
             redoHistory.push(entry);
+            allocateReaderInk(state);
             redrawReaderDrawingState(state, false);
             if (entry.pageNum !== currentPage) scrollToPage(entry.pageNum);
             updateUndoRedoButtons();
@@ -12044,6 +12289,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             state.operations.push(entry.operation);
             strokeHistory.push(entry);
+            allocateReaderInk(state);
             redrawReaderDrawingState(state, false);
             if (entry.pageNum !== currentPage) scrollToPage(entry.pageNum);
             updateUndoRedoButtons();
@@ -16279,6 +16525,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 清理doc对象用于同步：去掉data、chatHistory中去掉screenshot并限制30条
         function cleanDocForSync(doc) {
+            flushReaderInk();
             const cleaned = { ...doc, data: undefined };
             delete cleaned.aiAbstract;
             delete cleaned._abstractCache;
@@ -19063,62 +19310,124 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         // ==================== Data Management ====================
-        function dataZipCrc32(bytes) {
-            if (!dataZipCrc32.table) {
-                dataZipCrc32.table = Array.from({ length: 256 }, (_, n) => {
-                    let c = n;
-                    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-                    return c >>> 0;
-                });
-            }
-            let crc = 0 ^ -1;
-            for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ dataZipCrc32.table[(crc ^ bytes[i]) & 0xff];
-            return (crc ^ -1) >>> 0;
+        const BACKUP_DIRECTORY = 'math-reader-backup';
+        let backupExportRunning = false;
+
+        // 打包线程的调用接口，见 backup-worker.js
+        function openBackupWorker(onProgress) {
+            const worker = new Worker('backup-worker.js');
+            const waiting = new Map();
+            let nextId = 0;
+            const fail = error => {
+                waiting.forEach(({ reject }) => reject(error));
+                waiting.clear();
+            };
+            worker.onmessage = ({ data }) => {
+                if (data.progress !== undefined) { onProgress(data.progress); return; }
+                const call = waiting.get(data.id);
+                waiting.delete(data.id);
+                if (!data.error) call.resolve(data.result);
+                else if (data.error.message === 'ZIP_TOO_LARGE') call.reject(new Error(i18n('backup_file_too_large')));
+                else if (data.error.name === 'QuotaExceededError') call.reject(new Error(i18n('backup_no_space')));
+                else call.reject(new Error(data.error.message || data.error.name));
+            };
+            worker.onerror = event => fail(new Error(event.message || i18n('backup_worker_failed')));
+            return {
+                call: (operation, args) => new Promise((resolve, reject) => {
+                    waiting.set(++nextId, { resolve, reject });
+                    worker.postMessage({ id: nextId, operation, args });
+                }),
+                close: () => worker.terminate()
+            };
         }
-        async function dataZipCrc32Blob(blob) {
-            if (!dataZipCrc32.table) dataZipCrc32(new Uint8Array(0));
-            let crc = 0 ^ -1;
-            const step = 4 * 1024 * 1024;
-            for (let offset = 0; offset < blob.size; offset += step) {
-                const bytes = new Uint8Array(await blob.slice(offset, Math.min(blob.size, offset + step)).arrayBuffer());
-                for (let i = 0; i < bytes.length; i++) {
-                    crc = (crc >>> 8) ^ dataZipCrc32.table[(crc ^ bytes[i]) & 0xff];
+
+        // 把对象拆成小段 JSON 依次产出，拼起来与 JSON.stringify 的结果相同，避免在内存里形成一整份大字符串
+        function* backupJsonParts(value) {
+            const children = Array.isArray(value) ? value.map(item => [null, item])
+                : Object.entries(value).filter(([, item]) => item !== undefined);
+            yield Array.isArray(value) ? '[' : '{';
+            let separator = '';
+            for (const [key, item] of children) {
+                const prefix = separator + (key === null ? '' : JSON.stringify(key) + ':');
+                separator = ',';
+                const nested = item && typeof item === 'object' && typeof item.toJSON !== 'function';
+                if (nested && (BACKUP_SPLIT_KEYS.has(key) || (key === null && item.annotations))) {
+                    yield prefix;
+                    yield* backupJsonParts(item);
+                } else {
+                    yield prefix + (JSON.stringify(item) ?? 'null');
                 }
             }
-            return (crc ^ -1) >>> 0;
+            yield Array.isArray(value) ? ']' : '}';
         }
-        function dataZipU16(n) { return [n & 255, (n >>> 8) & 255]; }
-        function dataZipU32(n) { return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]; }
-        function dataZipDosDate(d = new Date()) {
-            return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() };
+        // 体积可能很大的字段：逐本书、逐条批注、逐份草稿单独输出
+        const BACKUP_SPLIT_KEYS = new Set(['books', 'papers', 'archived', 'annotations', 'drafts', 'lectures', 'lectureDrafts',
+            'lectureDrawings', 'lectureStrokesData', 'notes', 'notebooks']);
+
+        async function backupDirectory(create) {
+            const root = await navigator.storage.getDirectory();
+            return root.getDirectoryHandle(BACKUP_DIRECTORY, { create });
         }
-        function dataZipEncode(value) {
-            if (value instanceof Uint8Array) return value;
-            if (value instanceof ArrayBuffer) return new Uint8Array(value);
-            return new TextEncoder().encode(String(value ?? ''));
+
+        // 上次导出的 ZIP 已经交给系统，启动和再次导出时清掉
+        async function clearBackupFiles() {
+            if (backupExportRunning || !navigator.storage?.getDirectory) return;
+            try {
+                const root = await navigator.storage.getDirectory();
+                await root.removeEntry(BACKUP_DIRECTORY, { recursive: true });
+            } catch (e) {}   // 没有残留
         }
-        async function dataZipCreate(files) {
-            const chunks = [], central = [];
-            let offset = 0;
-            const dt = dataZipDosDate();
-            for (const f of files) {
-                const name = new TextEncoder().encode(f.name);
-                const data = f.data instanceof Blob ? f.data : dataZipEncode(f.data);
-                const size = data instanceof Blob ? data.size : data.length;
-                if (size > 0xffffffff) throw new Error(i18n('backup_file_too_large'));
-                const crc = data instanceof Blob ? await dataZipCrc32Blob(data) : dataZipCrc32(data);
-                const local = new Uint8Array([0x50,0x4b,3,4, ...dataZipU16(20), ...dataZipU16(0x0800), ...dataZipU16(0), ...dataZipU16(dt.time), ...dataZipU16(dt.date), ...dataZipU32(crc), ...dataZipU32(size), ...dataZipU32(size), ...dataZipU16(name.length), 0,0, ...name]);
-                chunks.push(local, data);
-                central.push({ name, crc, size, offset });
-                offset += local.length + size;
+
+        function isAppleMobile() {
+            return /iP(ad|hone|od)/.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        }
+
+        let backupReady = null;   // { file, url, detail }
+
+        function downloadBackupFile() {
+            if (!backupReady) return;
+            const a = document.createElement('a');
+            a.href = backupReady.url;
+            a.download = backupReady.file.name;
+            a.click();
+        }
+
+        // iPad 的分享菜单要求由点击直接触发，所以打包完成后再让用户点一次
+        async function shareBackupFile() {
+            if (!backupReady) return;
+            try {
+                await navigator.share({ files: [backupReady.file] });
+                closeBackupDialog();
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                console.warn('[backup] 分享失败，改为下载:', error);
+                downloadBackupFile();
             }
-            const centralStart = offset;
-            for (const c of central) {
-                const hdr = new Uint8Array([0x50,0x4b,1,2, ...dataZipU16(20), ...dataZipU16(20), ...dataZipU16(0x0800), ...dataZipU16(0), ...dataZipU16(dt.time), ...dataZipU16(dt.date), ...dataZipU32(c.crc), ...dataZipU32(c.size), ...dataZipU32(c.size), ...dataZipU16(c.name.length), 0,0, 0,0, 0,0, 0,0,0,0, ...dataZipU32(c.offset), ...c.name]);
-                chunks.push(hdr); offset += hdr.length;
+        }
+
+        function closeBackupDialog() {
+            hideModal('backupSaveModal');
+        }
+
+        function deliverBackupFile(file, detail) {
+            if (backupReady) URL.revokeObjectURL(backupReady.url);
+            backupReady = { file, url: URL.createObjectURL(file) };
+            if (!isAppleMobile()) {
+                downloadBackupFile();
+                showToast(i18n('toast_export_success') + detail);
+                return;
             }
-            chunks.push(new Uint8Array([0x50,0x4b,5,6, 0,0, 0,0, ...dataZipU16(central.length), ...dataZipU16(central.length), ...dataZipU32(offset - centralStart), ...dataZipU32(centralStart), 0,0]));
-            return new Blob(chunks, { type: 'application/zip' });
+            const megabytes = file.size / 1048576;
+            document.getElementById('backupSaveInfo').textContent =
+                `${file.name}（${megabytes < 1 ? '<1' : Math.round(megabytes)} MB）${detail}`;
+            // 系统分享会把整个文件读进内存，大文件优先走下载
+            const canShare = !!navigator.canShare?.({ files: [file] });
+            const large = megabytes > 200;
+            document.getElementById('backupShareBtn').style.display = canShare ? '' : 'none';
+            document.getElementById('backupSaveActions').classList.toggle('prefer-download', large || !canShare);
+            document.getElementById('backupSaveHint').style.display = large && canShare ? '' : 'none';
+            showModal('backupSaveModal');
         }
         function dataZipReadU16(v, p) { return v.getUint16(p, true); }
         function dataZipReadU32(v, p) { return v.getUint32(p, true); }
@@ -19302,13 +19611,21 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         async function exportData() {
+            if (backupExportRunning) { showToast(i18n('packing_zip_backup')); return; }
+            let worker = null;
             try {
                 if (classroomRecordingState) {
                     throw new Error(i18n('stop_recording_before_backup'));
                 }
+                await clearBackupFiles();
+                backupExportRunning = true;
+                const progress = document.getElementById('exportDataDesc');
+                const showProgress = ratio => { progress.textContent = i18n('backup_progress', Math.round(ratio * 100)); };
+                showProgress(0);
                 showToast(i18n('packing_zip_backup'));
                 if (typeof saveExercisesToIDB === 'function') await saveExercisesToIDB();
-                backupAppDataToIDB();
+                flushReaderInk();
+                await flushBlobSave();
 
                 // Resolve and validate every recording before snapshotting IndexedDB.
                 // Metadata and recording bytes intentionally live in different stores,
@@ -19405,7 +19722,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const exportedMissingRecordings = missingRecordings.filter(item =>
                     currentRecordingIds.has(item.id));
 
-                const metadata = JSON.parse(JSON.stringify({
+                // 浅拷贝即可：只有 classroom 会在下面被改动，而它已经是独立副本
+                const metadata = {
                     ...appData,
                     books: (appData.books || []).map(b => cleanDocForSync(b)),
                     papers: (appData.papers || []).map(p => cleanDocForSync(p)),
@@ -19415,7 +19733,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     exercises: stripExercisesData(appData.exercises),
                     exportedAt: new Date().toISOString(),
                     exportFormat: 'math-reader-full-zip-v2'
-                }));
+                };
                 delete metadata.exportWarnings;
                 for (const listKey of ['courses', 'seminars']) {
                     for (const folder of (metadata.classroom?.[listKey] || [])) {
@@ -19450,7 +19768,19 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }))
                     };
                 }
-                const files = [{ name: 'metadata.json', data: JSON.stringify(metadata, null, 2) }];
+                worker = openBackupWorker(showProgress);
+                const fileName = 'math-reader-full-export-' + new Date().toISOString().slice(0, 10) + '.zip';
+                const { onDisk } = await worker.call('open', { directory: BACKUP_DIRECTORY, fileName });
+                await worker.call('begin', { name: 'metadata.json' });
+                let text = '';
+                for (const part of backupJsonParts(metadata)) {
+                    text += part;
+                    if (text.length < 262144) continue;
+                    await worker.call('text', { text });
+                    text = '';
+                }
+                if (text) await worker.call('text', { text });
+                await worker.call('end');
                 const verifiedIdbData = new Map();
                 for (const prepared of exportedRecordings) {
                     for (const entry of (prepared.idbEntries || [])) {
@@ -19467,34 +19797,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     .filter(key => verifiedIdbData.has(key) || typeof key !== 'string' ||
                         (!key.startsWith(recordingManifestPrefix) &&
                          !key.startsWith(recordingChunkPrefix)));
-                const idbIndex = [];
-                let fileIndex = 0;
-                for (const key of keys) {
-                    const data = verifiedIdbData.has(key)
-                        ? verifiedIdbData.get(key)
-                        : await getFileData(key).catch(() => null);
-                    if (data === null || data === undefined) continue;
-                    const base = 'idb/data/' + String(fileIndex++).padStart(8, '0');
-                    if (data instanceof Blob) {
-                        const path = base + '.bin';
-                        files.push({ name: path, data });
-                        idbIndex.push({ id: key, path, kind: 'blob', mime: data.type || 'application/octet-stream', size: data.size });
-                    } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-                        const path = base + '.bin';
-                        const blob = new Blob([data], { type: 'application/octet-stream' });
-                        files.push({ name: path, data: blob });
-                        idbIndex.push({ id: key, path, kind: 'blob', mime: blob.type, size: blob.size });
-                    } else if (typeof data === 'string') {
-                        const path = base + '.txt';
-                        files.push({ name: path, data });
-                        idbIndex.push({ id: key, path, kind: 'string' });
-                    } else {
-                        const path = base + '.json';
-                        files.push({ name: path, data: JSON.stringify(data) });
-                        idbIndex.push({ id: key, path, kind: 'json' });
-                    }
-                }
-                files.push({ name: 'idb/index.json', data: JSON.stringify(idbIndex) });
+                // 正文由打包线程逐条读取写入，不经过页面内存
+                const { unreadable } = await worker.call('records', {
+                    items: keys.map(key => verifiedIdbData.has(key) ? { key, value: verifiedIdbData.get(key) } : { key })
+                });
+                if (unreadable.length) console.warn('[backup] 以下记录无法读取，未包含在备份中:', unreadable);
 
                 // Native, legacy, and known-incomplete IDB sources use bounded,
                 // hashed portable entries. Only fully verified IDB journals stay in
@@ -19515,16 +19822,16 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     };
                     for (const chunk of prepared.chunks) {
                         const path = 'recordings/data/' + String(portableIndex++).padStart(8, '0') + '.bin';
-                        files.push({ name: path, data: chunk.data });
+                        await worker.call('file', { name: path, data: chunk.data });
                         item.chunks.push({ path, size: chunk.size, sha256: chunk.sha256 });
                     }
                     portableRecordings.push(item);
                 }
                 if (portableRecordings.length) {
-                    files.push({ name: 'recordings/index.json', data: JSON.stringify(portableRecordings) });
+                    await worker.call('file', { name: 'recordings/index.json', data: JSON.stringify(portableRecordings) });
                 }
                 if (exportedMissingRecordings.length) {
-                    files.push({
+                    await worker.call('file', {
                         name: 'recordings/missing.json',
                         data: JSON.stringify({
                             format: 'math-reader-missing-recordings-v1',
@@ -19533,20 +19840,22 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }, null, 2)
                     });
                 }
-                const blob = await dataZipCreate(files);
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'math-reader-full-export-' + new Date().toISOString().slice(0,10) + '.zip';
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 30000);
-                showToast(i18n('toast_export_success') + i18n('export_local_files_detail', files.length - 1) +
+                const { count, blob } = await worker.call('finish');
+                const file = onDisk
+                    ? await (await (await backupDirectory(false)).getFileHandle(fileName)).getFile()
+                    : new File([blob], fileName, { type: 'application/zip' });
+                deliverBackupFile(file, i18n('export_local_files_detail', count - 1) +
                     (exportedMissingRecordings.length
                         ? i18n('export_missing_recordings_detail', exportedMissingRecordings.length)
-                        : ''));
+                        : '') +
+                    (unreadable.length ? i18n('backup_unreadable_detail', unreadable.length) : ''));
             } catch (err) {
                 console.error('导出 ZIP 失败:', err);
                 showToast(i18n('export_failed') + err.message);
+            } finally {
+                if (worker) worker.close();
+                backupExportRunning = false;
+                document.getElementById('exportDataDesc').textContent = i18n('export_data_desc');
             }
         }
 
@@ -22914,6 +23223,7 @@ ${i18n('prompt_lecture_gen')}`;
         let lecturePenEraser = false;
         let lecturePenDrawing = false;
         let lectureInkPen = null;
+        let lectureInkCanvas = null;
         // 笔迹坐标系的尺寸（画布初始化时正文的 scrollWidth × scrollHeight）
         let lectureInkSize = { w: 1, h: 1 };
         // 只有整页图片、没有笔画数据的旧讲义笔迹，作为底图保留
@@ -23041,6 +23351,9 @@ ${i18n('prompt_lecture_gen')}`;
             if (!canvas) return;
             
             const lectureBody = canvas.parentElement;
+            // 换章节会新建画布，先归还上一张的内存
+            if (lectureInkCanvas !== canvas) inkReleaseCanvas(lectureInkCanvas);
+            lectureInkCanvas = canvas;
             lecturePenCtx = canvas.getContext('2d');
             lectureInkSize = measureLectureInk(canvas);
             fitLectureInk(canvas);
@@ -23101,9 +23414,9 @@ ${i18n('prompt_lecture_gen')}`;
             return e.pointerType === 'touch';
         }
 
-        // 保存讲义画笔状态（用于撤销）- 保存笔画数组快照
+        // 保存讲义画笔状态（用于撤销）：笔画落定后不再修改，快照只存引用，不复制坐标
         function saveLectureStrokeState() {
-            lectureStrokeHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureStrokeHistory.push(lectureStrokes.slice());
             if (lectureStrokeHistory.length > 30) lectureStrokeHistory.shift();
         }
 
@@ -23112,7 +23425,7 @@ ${i18n('prompt_lecture_gen')}`;
             const canvas = document.getElementById('lectureDrawCanvas');
             if (!canvas || !lecturePenCtx) return;
             // 当前状态入 redo
-            lectureRedoHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureRedoHistory.push(lectureStrokes.slice());
             lectureStrokes = lectureStrokeHistory.pop();
             redrawLectureStrokes();
             updateLectureUndoRedoButtons();
@@ -23123,7 +23436,7 @@ ${i18n('prompt_lecture_gen')}`;
             if (lectureRedoHistory.length === 0) return;
             const canvas = document.getElementById('lectureDrawCanvas');
             if (!canvas || !lecturePenCtx) return;
-            lectureStrokeHistory.push(JSON.parse(JSON.stringify(lectureStrokes)));
+            lectureStrokeHistory.push(lectureStrokes.slice());
             lectureStrokes = lectureRedoHistory.pop();
             redrawLectureStrokes();
             updateLectureUndoRedoButtons();
@@ -23250,7 +23563,7 @@ ${i18n('prompt_lecture_gen')}`;
             if (lecturePenEraser) {
                 // 橡皮擦模式：保存状态用于撤销，检测并删除笔画
                 saveLectureStrokeState();
-                _lecturePenStrokeSnapshot = JSON.parse(JSON.stringify(lectureStrokes));
+                _lecturePenStrokeSnapshot = lectureStrokes.slice();
                 // 立即检测擦除
                 _lectureEraserErased = false;
                 const p = lectureInkPoint(canvas, e);
@@ -23258,7 +23571,7 @@ ${i18n('prompt_lecture_gen')}`;
             } else {
                 // 画笔模式：保存 pre-stroke 快照并开始新笔画
                 saveLectureStrokeState();
-                _lecturePenStrokeSnapshot = JSON.parse(JSON.stringify(lectureStrokes));
+                _lecturePenStrokeSnapshot = lectureStrokes.slice();
                 lectureCurrentStroke = { color: lecturePenColor, size: lecturePenSize, points: [] };
                 lectureInkPen = beginInkStroke(e, {
                     canvas, points: lectureCurrentStroke.points, toPoint: ev => lectureInkPoint(canvas, ev),
@@ -23372,10 +23685,10 @@ ${i18n('prompt_lecture_gen')}`;
             const resized = size.w !== old.w || size.h !== old.h;
             lectureInkSize = size;
             // 按比例缩放笔画坐标
-            if (resized && lectureStrokes.length > 0) {
+            if (resized) {
                 const sx = size.w / old.w;
                 const sy = size.h / old.h;
-                lectureStrokes.forEach(stroke => {
+                new Set([lectureStrokes, ...lectureStrokeHistory, ...lectureRedoHistory].flat()).forEach(stroke => {
                     stroke.points.forEach(p => { p.x *= sx; p.y *= sy; });
                     stroke.size *= Math.min(sx, sy);
                 });
@@ -23488,6 +23801,7 @@ ${i18n('prompt_lecture_gen')}`;
                 document.getElementById('lectureDraftMiniBar').style.display = 'block';
             }
             saveLectureDraft();
+            if (lectureDraftPad) lectureDraftPad.release();
             clearNativeReaderSelectionInPenMode();
             if (window.__booxPen && window.__booxPen.syncRegions) window.__booxPen.syncRegions();
         }
@@ -23522,7 +23836,7 @@ ${i18n('prompt_lecture_gen')}`;
         let _lectureDraftSaveTimer = null;
         function debouncedSaveLectureDraft() {
             if (_lectureDraftSaveTimer) clearTimeout(_lectureDraftSaveTimer);
-            _lectureDraftSaveTimer = setTimeout(() => { saveLectureDraft(); }, 1000);
+            _lectureDraftSaveTimer = setTimeout(() => { _lectureDraftSaveTimer = null; saveLectureDraft(); }, 1000);
         }
 
         function saveLectureDraft() {
@@ -23718,6 +24032,8 @@ ${i18n('prompt_lecture_gen')}`;
             document.getElementById('lectureNextBtn').onclick = function() { nextLecture(); };
 
             document.getElementById('lectureViewer').classList.remove('show');
+            inkReleaseCanvas(lectureInkCanvas);
+            lectureInkCanvas = null;
             document.getElementById('lectureFooter').style.display = 'none';
             document.body.classList.remove('lecture-active');
             document.body.classList.remove('classroom-session-active');
@@ -31813,6 +32129,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     if (exTimerInterval) { clearInterval(exTimerInterval); exTimerInterval = null; }
                     exDoingState = null;
                     exTimerStartedAt = null;
+                    inkReleaseCanvas(document.getElementById('exerciseDoingCanvas'));
+                    inkReleaseCanvas(exOverlayCanvas());
                     if (currentExerciseFolder) {
                         const data = getExercisesData();
                         const folderId = prevFolderId || currentExerciseFolder.folderId;
@@ -32439,8 +32757,9 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const ov = exOverlayCanvas();
             const canvas = document.getElementById('exerciseDoingCanvas');
             if (!ov || !canvas) return;
-            ov.width = canvas.width;
-            ov.height = canvas.height;
+            // 只有套索模式会显示覆盖层，平时不占内存
+            ov.width = exLassoMode ? canvas.width : 0;
+            ov.height = exLassoMode ? canvas.height : 0;
             ov.style.width = canvas.style.width;
             ov.style.height = canvas.style.height;
             exDrawOverlay();
@@ -32463,6 +32782,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             if (btn) btn.classList.toggle('active', on);
             const wrap = document.querySelector('.exercise-doing-canvas-wrap');
             if (wrap) wrap.classList.toggle('ex-lasso-on', on);
+            exSizeOverlay();
             const canvas = document.getElementById('exerciseDoingCanvas');
             if (canvas) canvas.style.cursor = on ? 'default' : 'crosshair';
             exLassoPath = null;
@@ -33704,10 +34024,179 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             }
         }
 
-        // ==================== Service Worker ====================
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js').catch(() => {});
+        // ==================== 自动更新 ====================
+        // 每次打开应用时由 sw.js 保证拿到最新版本；应用一直开着时，这里在回到前台、恢复联网
+        // 和每隔半小时检查一次，发现新版本就提示，点一下即可更新。安装包内的页面随 APK 更新，不检查。
+        // 版本按页面内容的哈希判断，重新部署但内容没变不算更新。
+        const APP_UPDATES_ENABLED = /^https?:$/.test(location.protocol)
+            && location.hostname !== 'appassets.androidplatform.net' && !READER_ANDROID_HOST;
+        const APP_UPDATE_INTERVAL = 30 * 60 * 1000;
+        const APP_BUILD_KEY = 'mrAppBuild';            // 正在运行的版本 { stamp, hash }
+        const APP_UPDATE_TRIED_KEY = 'mrAppUpdateTried';   // 已经自动更新过的目标，防止反复刷新
+
+        const appUpdate = {
+            pageStamp: Date.parse(document.lastModified),
+            runningHash: null,
+            latest: null,          // { stamp, hash }
+            checkedAt: 0,
+            checking: null,
+            applying: false,
+            touched: false         // 用户是否已经开始操作
+        };
+
+        function appPageUrl() { return location.pathname + location.search; }
+
+        async function fetchLatestAppBuild() {
+            // 先只问响应头；部署没变时不下载页面
+            const head = await fetch(appPageUrl(), { method: 'HEAD', cache: 'no-store' });
+            if (!head.ok) throw new Error('HTTP ' + head.status);
+            const stamp = Date.parse(head.headers.get('last-modified') || '');
+            if (appUpdate.latest && stamp === appUpdate.latest.stamp) return appUpdate.latest;
+            const page = await fetch(appPageUrl(), { cache: 'no-cache' });
+            if (!page.ok) throw new Error('HTTP ' + page.status);
+            return {
+                stamp: Date.parse(page.headers.get('last-modified') || ''),
+                hash: await sha256Hex(await page.text())
+            };
         }
+
+        // 认出正在运行的是哪个版本：部署时间相同的就是它；否则查上次记下的版本
+        function identifyRunningBuild(latest) {
+            if (appUpdate.runningHash) return;
+            let saved = null;
+            try { saved = JSON.parse(localStorage.getItem(APP_BUILD_KEY)); } catch (e) {}
+            // 服务器不提供部署时间时 lastModified 就是打开页面的时间，只能以首次检查到的版本为准
+            const noStamp = !(appUpdate.pageStamp < performance.timeOrigin - 2000);
+            if (noStamp || latest.stamp === appUpdate.pageStamp) appUpdate.runningHash = latest.hash;
+            else if (saved && saved.stamp === appUpdate.pageStamp) appUpdate.runningHash = saved.hash;
+            else return;
+            try {
+                localStorage.setItem(APP_BUILD_KEY, JSON.stringify({ stamp: appUpdate.pageStamp, hash: appUpdate.runningHash }));
+            } catch (e) {}
+        }
+
+        function appUpdateAvailable() {
+            const { latest, runningHash, pageStamp } = appUpdate;
+            if (!latest) return false;
+            return runningHash ? latest.hash !== runningHash : latest.stamp > pageStamp;
+        }
+
+        function checkForAppUpdate() {
+            if (!APP_UPDATES_ENABLED || appUpdate.applying) return Promise.resolve(false);
+            if (appUpdate.checking) return appUpdate.checking;
+            appUpdate.checkedAt = Date.now();
+            appUpdate.checking = (async () => {
+                appUpdate.latest = await fetchLatestAppBuild();
+                identifyRunningBuild(appUpdate.latest);
+                const available = appUpdateAvailable();
+                document.getElementById('appUpdateBar').classList.toggle('show', available);
+                return available;
+            })().finally(() => { appUpdate.checking = null; });
+            return appUpdate.checking;
+        }
+
+        // 正在进行、刷新会丢掉的工作；没有则返回 null
+        function appUpdateBlocker() {
+            if (classroomRecordingState) return i18n('update_wait_recording');
+            if (backupExportRunning) return i18n('update_wait_export');
+            if (lectureStreams.size || abstractStreams.size) return i18n('update_wait_generating');
+            if (r2SyncInProgress) return i18n('update_wait_sync');
+            return null;
+        }
+
+        // 刷新前把各界面未保存的内容写完
+        async function saveEverythingBeforeReload() {
+            if (document.getElementById('nbEditor').classList.contains('show')) await nbSavePageNow();
+            nbSaveQuizDraftToReview(true);
+            if (exDoingState) {
+                saveCurrentExTimer();
+                if (!await saveCurrentDrawingToCache() || !await exWaitForPendingDrawingSaves()) {
+                    throw new Error(i18n('storage_save_failed'));
+                }
+            }
+            for (const [timer, save] of [[_draftSaveTimer, saveDraft], [_lectureDraftSaveTimer, saveLectureDraft]]) {
+                if (timer) { clearTimeout(timer); save(); }
+            }
+            flushReaderInk();
+            if (!saveData() || !await exWaitForExercisesDataSaves()) throw new Error(i18n('storage_save_failed'));
+            await flushBlobSave();
+        }
+
+        async function applyAppUpdate() {
+            if (appUpdate.applying) return;
+            const blocker = appUpdateBlocker();
+            if (blocker) { showToast(blocker); return; }
+            appUpdate.applying = true;
+            try {
+                showToast(i18n('update_applying'));
+                await saveEverythingBeforeReload();
+                if (appUpdate.latest) localStorage.setItem(APP_UPDATE_TRIED_KEY, appUpdate.latest.hash);
+                // 先用新页面覆盖浏览器缓存，再刷新
+                await fetch(appPageUrl(), { cache: 'reload' });
+                location.reload();
+            } catch (error) {
+                console.error('[update] 更新失败:', error);
+                appUpdate.applying = false;
+                showToast(i18n('update_failed') + error.message);
+            }
+        }
+
+        async function checkForAppUpdateManually() {
+            if (!APP_UPDATES_ENABLED) { showToast(i18n('update_with_apk')); return; }
+            showToast(i18n('update_checking'));
+            try {
+                if (await checkForAppUpdate()) applyAppUpdate();
+                else showToast(i18n('update_latest'));
+            } catch (error) {
+                showToast(i18n('update_check_failed') + error.message);
+            }
+        }
+
+        function dismissAppUpdate() {
+            document.getElementById('appUpdateBar').classList.remove('show');
+        }
+
+        function renderAppVersion() {
+            const desc = document.getElementById('appVersionDesc');
+            if (!APP_UPDATES_ENABLED) { desc.textContent = i18n('update_with_apk'); return; }
+            if (Number.isFinite(appUpdate.pageStamp)) {
+                desc.textContent = i18n('update_current_version', new Date(appUpdate.pageStamp)
+                    .toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' }));
+            }
+        }
+
+        function initAppUpdates() {
+            renderAppVersion();
+            setTimeout(clearBackupFiles, 15000);
+            if (!APP_UPDATES_ENABLED) return;
+            let registration = null;
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+                    .then(result => { registration = result; }).catch(() => {});
+            }
+            const recheck = () => {
+                if (document.visibilityState !== 'visible' || Date.now() - appUpdate.checkedAt < 60000) return;
+                if (registration) registration.update().catch(() => {});
+                checkForAppUpdate().catch(e => console.warn('[update] 检查失败:', e.message));
+            };
+            document.addEventListener('visibilitychange', recheck);
+            window.addEventListener('pageshow', recheck);
+            window.addEventListener('online', recheck);
+            setInterval(recheck, APP_UPDATE_INTERVAL);
+
+            const markTouched = () => { appUpdate.touched = true; };
+            ['pointerdown', 'keydown'].forEach(type =>
+                document.addEventListener(type, markTouched, { capture: true, once: true }));
+            // 刚打开就发现是旧版本（Service Worker 尚未接管时会出现）：还没开始操作就直接换新，
+            // 同一个目标只自动换一次，仍是旧版本则改为提示
+            checkForAppUpdate().then(available => {
+                if (!available || appUpdate.touched || appUpdateBlocker()) return;
+                if (localStorage.getItem(APP_UPDATE_TRIED_KEY) === appUpdate.latest.hash) return;
+                applyAppUpdate();
+            }).catch(e => console.warn('[update] 检查失败:', e.message));
+        }
+        if (document.readyState === 'complete') initAppUpdates();
+        else window.addEventListener('load', initAppUpdates, { once: true });
 
         // ==================== iPad Split Screen / Viewport Resize Fix ====================
         // 当 iPad 使用系统分屏（Split View / Slide Over）时，viewport 会改变。
@@ -34149,6 +34638,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             nbHideTextToolbar();
             document.getElementById('nbEditor').classList.remove('show');
             document.documentElement.classList.remove('nb-editor-open');
+            ['nbBgCanvas', 'nbCanvas', 'nbOverlayCanvas'].forEach(id => inkReleaseCanvas(document.getElementById(id)));
             nbState.notebookId = null;
             nbState.content = null;
             nbState.bgImageCache = {};
@@ -34295,8 +34785,9 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const wrap = document.getElementById('nbCanvasWrap');
             const s = nbDisplayScale();
             const maxDpr = READER_ANDROID_HOST ? 2400 / (NB_PAGE_W * s) : 3;
-            return ['nbCanvas', 'nbOverlayCanvas'].map(id =>
-                inkFitWindow(document.getElementById(id), wrap, NB_PAGE_W * s, NB_PAGE_H * s, maxDpr)
+            // 覆盖层只画虚线框和图形预览，用较低密度
+            return [['nbCanvas', INK_MAX_WINDOW_PIXELS], ['nbOverlayCanvas', 3 * 1024 * 1024]].map(([id, maxPixels]) =>
+                inkFitWindow(document.getElementById(id), wrap, NB_PAGE_W * s, NB_PAGE_H * s, { maxDpr, maxPixels })
             ).some(Boolean);
         }
 
@@ -37175,6 +37666,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             qzRestoringImage = null;
             const canvas = document.getElementById('nbQuizFsCanvas');
             if (canvas && canvas._qzCleanup) { canvas._qzCleanup(); canvas._qzCleanup = null; }
+            qzCanvasCtx = null;
+            inkReleaseCanvas(canvas);
             nbUpdateNativeSuspend();
         }
 

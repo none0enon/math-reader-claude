@@ -32,6 +32,7 @@ This repository ships the current Math Reader web app as an Android APK. BOOX/E 
 3. 后续更新直接覆盖安装正式签名 APK，不要先卸载；覆盖安装会保留应用私有目录中的数据，卸载则会清除本地文档、笔记和录音。
 4. 如果旧测试版使用了不同签名，先在旧版执行 **设置 → 数据管理 → 导出数据**，确认 ZIP 已保存，再卸载并安装正式版。
 5. 首次使用建议先进入 **设置 → 存储持久化** 请求授权，再完成 AI 和备份设置。
+6. 网页版（添加到主屏幕的 PWA）自动更新，不需要删除重装：每次打开都会向服务器确认并使用最新版本；应用一直开着时，回到前台、恢复联网和每隔半小时会再检查，发现新版本后点提示条的 **立即更新** 即可，更新前会先保存当前内容。也可以在 **设置 → 数据管理 → 检查更新** 手动检查。APK 仍按第 3 条更新。
 
 底部导航从左到右依次是：**课堂、书架、阅读、讲义、笔记、习题、设置**。应用会保存最近打开的文档、页码、笔记页和部分作答进度。
 
@@ -174,6 +175,7 @@ AI 识题完成前不要关闭任务页面。照片应尽量正对、无阴影�
 #### 完整 ZIP 备份
 
 - **设置 → 数据管理 → 导出数据** 会打包元数据、原始资料、批注、讲义、课堂素材/录音、习题书写、笔记本和本机设置。
+- 打包在独立线程中逐条写入磁盘，资料再多也不会占满内存；进度显示在“导出数据”下方。iPad / iPhone 打包完成后会弹出窗口，选择 **存储到“文件”** 或 **直接下载**。
 - **导入数据** 会覆盖当前本地的书籍、笔记、课堂、习题、讲义和笔记本；导入前先备份目标设备。
 - ZIP 可能包含 API/R2 凭据、私人文档、聊天和录音，不要上传到公开网盘或 Issue。
 - **清除所有数据** 不可撤销，执行前务必确认 ZIP 可以正常保存。
@@ -242,6 +244,7 @@ BOOX 是本仓库 Android 发行版的附加适配，不改变上述 Math Reader
 3. Install later signed builds over the existing app. An in-place update preserves app-private data; uninstalling removes local documents, notes, and recordings.
 4. If an older test build has a different signature, export a complete ZIP first, verify that it was saved, then uninstall and migrate to the stable build.
 5. On first launch, request **Storage Persistence**, then configure AI and backups as needed.
+6. The web app (a PWA added to the Home Screen) updates itself, so there is no need to remove and reinstall it. Every launch checks the server and uses the latest version. While the app stays open, it checks again when it returns to the foreground, when the network comes back, and every 30 minutes; tap **Update now** when the notice appears. Current work is saved first. You can also check manually under **Settings → Data Management → Check for Updates**. APK installs are still updated as described in step 3.
 
 The bottom navigation is **Class, Library, Reader, Lectures, Notes, Exercise, Settings**. Recent documents, pages, notebook positions, and part of the exercise state are restored automatically.
 
@@ -352,7 +355,7 @@ Keep pages open until AI extraction finishes. Use clear, complete, upright photo
 
 Settings include user/AI profiles, notifications, photo retention, exercise time, Apple Pencil mode, E-Ink mode, writing-latency optimization, themes/backgrounds, and Chinese/English/French UI languages.
 
-**Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
+**Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. It is written to disk record by record in a separate worker, so large libraries do not exhaust memory. On iPad and iPhone, choose **Save to Files** or **Download** when packing finishes. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
 
 **Cloudflare R2 sync** is optional. Enter the access key, secret, endpoint, and bucket, test the connection, then use manual upload/restore or enable scheduled/on-change sync. API keys and the R2 configuration itself remain local and must be configured again on a new device. Keep a full ZIP for migrations; R2 should not be the only backup. Lecture reading progress is written locally while you read and uploaded once when you leave the lecture or the app goes to the background; lecture bodies are uploaded only after they are regenerated, so unchanged chapters are never re-sent.
 
