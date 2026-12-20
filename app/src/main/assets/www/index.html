@@ -6843,9 +6843,13 @@
         </div>
     </div>
 
-    <script src="recording-storage.js"></script>
-    <script src="classroom-storage.js"></script>
-    <script src="recording-ai.js"></script>
+    <script>
+        // 网址带上页面的部署时间：新页面一定加载同一次部署的脚本，不会配上浏览器缓存里的旧脚本
+        const APP_SCRIPT_VERSION = '?v=' + Date.parse(document.lastModified);
+        for (const file of ['recording-storage.js', 'classroom-storage.js', 'recording-ai.js']) {
+            document.write('<script src="' + file + APP_SCRIPT_VERSION + '"><\/script>');
+        }
+    </script>
     <script>
         // ==================== Data Store ====================
         let appData = {
@@ -19468,7 +19472,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // 打包线程的调用接口，见 backup-worker.js
         function openBackupWorker(onProgress, noSpaceMessage) {
-            const worker = new Worker('backup-worker.js');
+            const worker = new Worker('backup-worker.js' + APP_SCRIPT_VERSION);
             const waiting = new Map();
             let nextId = 0;
             const fail = error => {
@@ -34267,8 +34271,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         }
 
         // ==================== 自动更新 ====================
-        // 每次打开应用时由 sw.js 保证拿到最新版本；应用一直开着时，这里在回到前台、恢复联网
-        // 和每隔半小时检查一次，发现新版本就提示，点一下即可更新。安装包内的页面随 APK 更新，不检查。
+        // 打开应用、回到前台、恢复联网时和每隔半小时检查一次，发现新版本就提示，点一下即可更新；
+        // 刚打开还没操作时直接换新。安装包内的页面随 APK 更新，不检查。
         // 版本按页面内容的哈希判断，重新部署但内容没变不算更新。
         const APP_UPDATES_ENABLED = /^https?:$/.test(location.protocol)
             && location.hostname !== 'appassets.androidplatform.net' && !READER_ANDROID_HOST;
@@ -34430,7 +34434,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const markTouched = () => { appUpdate.touched = true; };
             ['pointerdown', 'keydown'].forEach(type =>
                 document.addEventListener(type, markTouched, { capture: true, once: true }));
-            // 刚打开就发现是旧版本（Service Worker 尚未接管时会出现）：还没开始操作就直接换新，
+            // 刚打开就发现是旧版本（浏览器缓存还没过期时会出现）：还没开始操作就直接换新，
             // 同一个目标只自动换一次，仍是旧版本则改为提示
             checkForAppUpdate().then(available => {
                 if (!available || appUpdate.touched || appUpdateBlocker()) return;
