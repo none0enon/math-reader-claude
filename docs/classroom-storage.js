@@ -114,6 +114,60 @@
         return Number.isFinite(baseline) ? baseline : 0;
     }
 
+    // Callers remove tombstoned entries before merging, so an entry that is simply absent
+    // from the cloud index was never deleted by anyone: another device may have published
+    // an index without it. Keep it and mark it unpublished, so the next sync checks the
+    // cloud payload and lists it again. Treating absence as deletion destroyed recordings.
+    function retainUnlistedMaterial(material, cutoff) {
+        const uploadedAt = timestamp(material.uploadedAt);
+        const copy = deepClone(material);
+        if (isMaterialCloudPending(material) || (Number.isFinite(uploadedAt) && uploadedAt > cutoff)) return copy;
+        if (isRecording(material)) {
+            copy.recordingCloudCommitted = false;
+            copy.recordingMetadataCloudCommitted = false;
+        } else {
+            copy.assetCloudCommitted = false;
+            copy.assetMetadataCloudCommitted = false;
+        }
+        return copy;
+    }
+
+    function retainUnlistedNote(note, cutoff) {
+        const generatedAt = timestamp(note.generatedAt);
+        const copy = deepClone(note);
+        if (isNoteContentCloudPending(note) || (Number.isFinite(generatedAt) && generatedAt > cutoff)) return copy;
+        if (note.contentKey) {
+            copy.contentCloudCommitted = false;
+            copy.contentMetadataCloudCommitted = false;
+        }
+        return copy;
+    }
+
+    // Publishing hides entries whose payload this device has not uploaded. An entry the
+    // cloud index already lists must survive that: its payload came from another device.
+    // Both arguments must already have tombstoned entries removed.
+    function keepPublishedEntries(candidate, published) {
+        const restore = (listKey, publishedFolder) => {
+            const folder = (candidate[listKey] || []).find(item => item && item.id === publishedFolder.id);
+            if (!folder) return;
+            (publishedFolder.sessions || []).forEach(publishedSession => {
+                const session = (folder.sessions || []).find(item => item && item.id === (publishedSession && publishedSession.id));
+                if (!session) return;
+                ['sourceFolder', 'notes'].forEach(key => {
+                    const present = new Set((session[key] || []).map(item => item && item.id));
+                    const lost = (publishedSession[key] || []).filter(item => item && item.id && !present.has(item.id));
+                    if (lost.length) session[key] = (session[key] || []).concat(lost.map(deepClone));
+                });
+            });
+        };
+        ['courses', 'seminars'].forEach(listKey => {
+            ((published && published[listKey]) || []).forEach(folder => {
+                if (folder && folder.id) restore(listKey, folder);
+            });
+        });
+        return candidate;
+    }
+
     function mergeClassroomMaterials(cloudMaterials, localMaterials, baseline) {
         const cloud = Array.isArray(cloudMaterials) ? cloudMaterials : [];
         const local = Array.isArray(localMaterials) ? localMaterials : [];
@@ -136,11 +190,7 @@
 
         local.forEach(material => {
             if (!material || !material.id || cloudIds.has(material.id)) return;
-            const uploadedAt = timestamp(material.uploadedAt);
-            if (isMaterialCloudPending(material) ||
-                (Number.isFinite(uploadedAt) && uploadedAt > cutoff)) {
-                merged.push(deepClone(material));
-            }
+            merged.push(retainUnlistedMaterial(material, cutoff));
         });
         return merged;
     }
@@ -178,11 +228,7 @@
 
         local.forEach(note => {
             if (!note || !note.id || cloudIds.has(note.id)) return;
-            const generatedAt = timestamp(note.generatedAt);
-            if (isNoteContentCloudPending(note) ||
-                (Number.isFinite(generatedAt) && generatedAt > cutoff)) {
-                merged.push(deepClone(note));
-            }
+            merged.push(retainUnlistedNote(note, cutoff));
         });
         return merged;
     }
@@ -194,6 +240,7 @@
         stripClassroomData,
         mergeClassroomMaterials,
         mergeClassroomNotes,
+        keepPublishedEntries,
         isMaterialCloudPending,
         isNoteContentCloudPending
     };

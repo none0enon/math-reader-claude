@@ -3294,6 +3294,23 @@
         .app-update-apply { min-height: 36px; padding: 0 14px; background: var(--accent); color: white; }
         .app-update-dismiss { width: 36px; height: 36px; background: none; color: var(--text-muted); }
 
+        .sync-issue { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-color); }
+        .sync-issue-text { flex: 1; min-width: 0; line-height: 1.5; word-break: break-word; }
+        .sync-issue-name { font-size: 14px; font-weight: 600; }
+        .sync-issue-detail { font-size: 12px; color: var(--text-muted); }
+        .sync-issue-reason { font-size: 13px; color: #ef4444; }
+        .sync-issue button {
+            flex-shrink: 0;
+            min-height: 36px;
+            padding: 0 14px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 13px;
+            cursor: pointer;
+        }
+
         .backup-save-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
         .backup-save-actions.prefer-download { flex-direction: column-reverse; }
         .backup-save-actions button {
@@ -6137,6 +6154,19 @@
     </div>
 
     <!-- ==================== AI Modal ==================== -->
+    <!-- 没能同步的课堂内容 -->
+    <div class="modal-overlay" id="syncIssuesModal" onclick="hideModal('syncIssuesModal')">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <span class="modal-title" id="syncIssuesTitle"></span>
+                <button class="modal-close" onclick="hideModal('syncIssuesModal')">&times;</button>
+            </div>
+            <div id="syncIssuesHint" style="font-size:13px;line-height:1.6;color:var(--text-muted);margin-bottom:8px;"></div>
+            <div id="syncIssuesList"></div>
+        </div>
+    </div>
+    <input type="file" id="recordingRelinkInput" accept="audio/*,video/*" style="display:none" onchange="relinkRecordingFile(event)">
+
     <!-- 备份打包完成（iPad / iPhone） -->
     <div class="modal-overlay" id="backupSaveModal" onclick="closeBackupDialog()">
         <div class="modal-content" onclick="event.stopPropagation()">
@@ -7482,10 +7512,11 @@ generation_failed:'生成失败', network_api_retry:'请检查网络或 API 设�
             local_class_material_missing:'本地课堂素材缺失：{0}', class_material_index_changed:'课堂素材索引已变化：{0}', class_note_content_missing:'课堂讲义内容缺失：{0}', class_note_index_changed:'课堂讲义索引已变化：{0}', delete_cloud_class_material_failed:'删除云端课堂素材失败：{0}', delete_cloud_class_note_failed:'删除云端课堂讲义失败：{0}',
             notification_lecture_sync_title:'讲义同步完成', notification_lecture_sync_body:'讲义已同步到云端', notification_abstract_sync_title:'摘要同步完成', notification_abstract_sync_body:'摘要已同步到云端', network_endpoint_cors_error:'网络、Endpoint 或 CORS 配置错误', permission_key_error:'权限或密钥错误', bucket_not_found:'未找到存储桶',
             local_recording_chunk_corrupt:'本地录音分块 {0} 损坏', recording_source_size_failed:'无法确认录音源文件大小', cloud_recording_manifest_invalid:'云端录音清单无效', cloud_recording_chunk_invalid:'云端录音分块 {0} 无效', cloud_recording_chunk_hash_failed:'云端录音分块 {0} 校验失败', delete_cloud_recording_manifest_failed:'删除云端录音清单失败：{0}', delete_cloud_recording_chunk_failed:'删除云端录音分块失败：{0}', delete_legacy_cloud_recording_failed:'删除旧版云端录音失败：{0}',
-            confirm_empty_local_overwrite_cloud:'本地数据为空。确定要覆盖非空的云端数据吗？', upload_cancelled:'上传已取消', recording_not_fully_saved:'录音尚未完整保存：{0}', cloud_index_repaired:'云端索引已修复', count_lectures:'{0} 篇讲义', count_abstracts:'{0} 篇摘要', count_class_materials:'{0} 个课堂素材', count_exercise_files:'{0} 个习题文件', count_note_pages:'{0} 页笔记', count_note_media:'{0} 个笔记媒体', confirm_empty_cloud_overwrite_local:'云端数据为空。确定要覆盖本地数据吗？', restore_cancelled:'恢复已取消', restore_notebook_detail:'，另恢复 {0} 页笔记和 {1} 个媒体文件',
+            confirm_empty_local_overwrite_cloud:'本地数据为空。确定要覆盖非空的云端数据吗？', upload_cancelled:'上传已取消', cloud_index_repaired:'云端索引已修复', count_lectures:'{0} 篇讲义', count_abstracts:'{0} 篇摘要', count_class_materials:'{0} 个课堂素材', count_exercise_files:'{0} 个习题文件', count_note_pages:'{0} 页笔记', count_note_media:'{0} 个笔记媒体', confirm_empty_cloud_overwrite_local:'云端数据为空。确定要覆盖本地数据吗？', restore_cancelled:'恢复已取消', restore_notebook_detail:'，另恢复 {0} 页笔记和 {1} 个媒体文件',
             backup_progress:'正在打包… {0}%', backup_ready:'备份已打包完成', backup_save_to_files:'存储到“文件”…', backup_download:'直接下载', backup_large_hint:'文件较大，建议直接下载。', backup_no_space:'设备存储空间不足，无法生成备份', backup_worker_failed:'打包线程启动失败', backup_unreadable_detail:'（{0} 条记录无法读取，未包含）',
             check_update:'检查更新', update_current_version:'当前版本：{0}', update_available:'发现新版本', update_now:'立即更新', update_checking:'正在检查更新…', update_latest:'已是最新版本', update_check_failed:'检查更新失败：', update_applying:'正在保存并更新…', update_failed:'更新失败：', update_with_apk:'随 APK 安装包更新', update_wait_recording:'正在录音，结束后再更新', update_wait_export:'正在导出备份，完成后再更新', update_wait_generating:'正在生成内容，完成后再更新', update_wait_sync:'正在同步，完成后再更新',
             backup_incomplete:'备份文件不完整，请重新拷贝或重新导出', backup_corrupt:'备份文件已损坏，请重新拷贝或重新导出', import_verifying:'正在校验… {0}%', import_restoring:'正在恢复… {0}%', import_no_space:'设备存储空间不足，无法导入备份', update_wait_import:'正在导入备份，请等待完成',
+            sync_issues_title:'以下内容没有同步', sync_issues_hint:'其余数据不受影响。录音可能还在当初录制的设备上，在那台设备上同步一次即可。', recording_unplayable_title:'无法播放这段录音', recording_unplayable_hint:'录音可能还在当初录制的设备上，在那台设备上同步一次即可。如果手边有原文件，也可以重新选择。', recording_issue_missing:'录音文件缺失', recording_issue_damaged:'录音文件已损坏', recording_issue_busy:'正在录音', recording_choose_file:'选择文件', recording_relinked:'录音已恢复，正在上传', recording_download_failed:'录音在云端，下载失败，请检查网络后重试', recording_duration_differs:'原录音时长 {0}，所选文件时长 {1}，可能不是同一段录音。仍要使用吗？', confirm_delete_recording:'删除后，其他设备和云端的这段录音也会一起删除，无法恢复。确定删除吗？', confirm_delete_folder_recordings:'其中有 {0} 段录音。删除后，其他设备和云端的内容也会一起删除，无法恢复。确定删除吗？',
             backup_file_too_large:'备份文件过大', compressed_zip_unsupported:'不支持压缩格式的 ZIP 条目', zip_descriptor_unsupported:'不支持带数据描述符的 ZIP 条目', recording_backup_source_size_invalid:'录音备份源大小无效：{0}', recording_backup_manifest_invalid:'录音备份清单无效：{0}', recording_backup_chunk_missing:'录音 {0} 的第 {1} 个备份分块缺失', recording_backup_length_failed:'录音备份长度校验失败：{0}', unknown_recording_backup_source:'未知的录音备份源：{0}', legacy_recording_missing:'旧版录音缺失：{0}', recording_backup_chunk_length_failed:'录音备份分块长度校验失败：{0}', recording_backup_chunk_missing_simple:'录音备份分块缺失：{0}', recording_has_no_backup_data:'录音没有可备份的数据：{0}', stop_recording_before_backup:'请先停止录音再备份', packing_zip_backup:'正在打包 ZIP 备份…', recording_added_during_export:'导出期间新增的录音',
             export_local_files_detail:'（含 {0} 个本地文件）', export_missing_recordings_detail:'（另含 {0} 个补充录音）', export_failed:'导出失败：', confirm_import_zip_overwrite:'导入 ZIP 备份将覆盖当前数据，是否继续？', parsing_zip_backup:'正在解析 ZIP 备份…', backup_missing_metadata:'备份中缺少 metadata.json', missing_recordings_manifest_invalid:'补充录音清单无效', missing_recordings_manifest_invalid_id:'补充录音清单包含无效 ID', recording_backup_index_invalid:'录音备份索引无效', recording_backup_chunk_invalid:'录音 {0} 的第 {1} 个备份分块无效', import_complete_files:'导入完成，共恢复 {0} 个文件', import_failed:'导入失败：',
             indexeddb_unavailable:'IndexedDB 不可用', transaction_aborted:'事务被中止：{0}', unknown_reason:'未知原因', recording_transaction_failed:'录音事务失败', recording_transaction_aborted:'录音事务被中止', class_file_transaction_failed:'课堂文件事务失败', class_file_transaction_aborted:'课堂文件事务被中止', recording_storage_module_not_loaded:'录音存储模块未加载', class_lecture_content_empty:'课堂讲义内容为空', data_structure_corrupt:'数据结构损坏：books/papers 不是数组'
@@ -7507,10 +7538,11 @@ generation_failed:'Generation failed', network_api_retry:'Check your network or 
             local_class_material_missing:'Local class material is missing: {0}', class_material_index_changed:'The class material index changed: {0}', class_note_content_missing:'Class lecture content is missing: {0}', class_note_index_changed:'The class lecture index changed: {0}', delete_cloud_class_material_failed:'Failed to delete cloud class material: {0}', delete_cloud_class_note_failed:'Failed to delete cloud class lecture: {0}',
             notification_lecture_sync_title:'Lecture sync complete', notification_lecture_sync_body:'The lecture was synced to the cloud', notification_abstract_sync_title:'Abstract sync complete', notification_abstract_sync_body:'The abstract was synced to the cloud', network_endpoint_cors_error:'Network, endpoint, or CORS configuration error', permission_key_error:'Permission or credential error', bucket_not_found:'Bucket not found',
             local_recording_chunk_corrupt:'Local recording chunk {0} is corrupted', recording_source_size_failed:'Could not verify the recording source size', cloud_recording_manifest_invalid:'The cloud recording manifest is invalid', cloud_recording_chunk_invalid:'Cloud recording chunk {0} is invalid', cloud_recording_chunk_hash_failed:'Cloud recording chunk {0} failed verification', delete_cloud_recording_manifest_failed:'Failed to delete cloud recording manifest: {0}', delete_cloud_recording_chunk_failed:'Failed to delete cloud recording chunk: {0}', delete_legacy_cloud_recording_failed:'Failed to delete legacy cloud recording: {0}',
-            confirm_empty_local_overwrite_cloud:'Local data is empty. Overwrite non-empty cloud data?', upload_cancelled:'Upload cancelled', recording_not_fully_saved:'Recording is not fully saved: {0}', cloud_index_repaired:'Cloud index repaired', count_lectures:'{0} lectures', count_abstracts:'{0} abstracts', count_class_materials:'{0} class materials', count_exercise_files:'{0} exercise files', count_note_pages:'{0} note pages', count_note_media:'{0} note media files', confirm_empty_cloud_overwrite_local:'Cloud data is empty. Overwrite local data?', restore_cancelled:'Restore cancelled', restore_notebook_detail:', plus {0} note pages and {1} media files',
+            confirm_empty_local_overwrite_cloud:'Local data is empty. Overwrite non-empty cloud data?', upload_cancelled:'Upload cancelled', cloud_index_repaired:'Cloud index repaired', count_lectures:'{0} lectures', count_abstracts:'{0} abstracts', count_class_materials:'{0} class materials', count_exercise_files:'{0} exercise files', count_note_pages:'{0} note pages', count_note_media:'{0} note media files', confirm_empty_cloud_overwrite_local:'Cloud data is empty. Overwrite local data?', restore_cancelled:'Restore cancelled', restore_notebook_detail:', plus {0} note pages and {1} media files',
             backup_progress:'Packing… {0}%', backup_ready:'Backup is ready', backup_save_to_files:'Save to Files…', backup_download:'Download', backup_large_hint:'This file is large. Downloading is recommended.', backup_no_space:'Not enough device storage to create the backup', backup_worker_failed:'The backup worker could not start', backup_unreadable_detail:' ({0} unreadable records were left out)',
             check_update:'Check for Updates', update_current_version:'Current version: {0}', update_available:'A new version is available', update_now:'Update now', update_checking:'Checking for updates…', update_latest:'You have the latest version', update_check_failed:'Update check failed: ', update_applying:'Saving and updating…', update_failed:'Update failed: ', update_with_apk:'Updated together with the APK', update_wait_recording:'Recording in progress. Update after it ends', update_wait_export:'Backup in progress. Update after it finishes', update_wait_generating:'Content is being generated. Update after it finishes', update_wait_sync:'Sync in progress. Update after it finishes',
             backup_incomplete:'The backup file is incomplete. Copy or export it again', backup_corrupt:'The backup file is damaged. Copy or export it again', import_verifying:'Verifying… {0}%', import_restoring:'Restoring… {0}%', import_no_space:'Not enough device storage to import the backup', update_wait_import:'A backup is being imported. Please wait',
+            sync_issues_title:'Some items were not synced', sync_issues_hint:'Everything else was synced. A recording may still be on the device that made it. Sync once from that device.', recording_unplayable_title:'This recording cannot be played', recording_unplayable_hint:'It may still be on the device that made it. Sync once from that device, or choose the original file again.', recording_issue_missing:'Recording file is missing', recording_issue_damaged:'Recording file is damaged', recording_issue_busy:'Recording in progress', recording_choose_file:'Choose file', recording_relinked:'Recording restored. Uploading…', recording_download_failed:'The recording is in the cloud but could not be downloaded. Check the network and try again', recording_duration_differs:'The original recording lasts {0} and the chosen file lasts {1}, so they may be different. Use it anyway?', confirm_delete_recording:'This also deletes the recording from the cloud and your other devices. It cannot be undone. Delete it?', confirm_delete_folder_recordings:'This contains {0} recordings. Everything in it will also be deleted from the cloud and your other devices. It cannot be undone. Delete it?',
             backup_file_too_large:'Backup file is too large', compressed_zip_unsupported:'Compressed ZIP entries are not supported', zip_descriptor_unsupported:'ZIP data descriptors are not supported', recording_backup_source_size_invalid:'Invalid recording backup source size: {0}', recording_backup_manifest_invalid:'Invalid recording backup manifest: {0}', recording_backup_chunk_missing:'Backup chunk {1} is missing for recording {0}', recording_backup_length_failed:'Recording backup length verification failed: {0}', unknown_recording_backup_source:'Unknown recording backup source: {0}', legacy_recording_missing:'Legacy recording is missing: {0}', recording_backup_chunk_length_failed:'Recording backup chunk length verification failed: {0}', recording_backup_chunk_missing_simple:'Recording backup chunk is missing: {0}', recording_has_no_backup_data:'Recording has no data to back up: {0}', stop_recording_before_backup:'Stop recording before creating a backup', packing_zip_backup:'Packing ZIP backup…', recording_added_during_export:'Recording added during export',
             export_local_files_detail:' ({0} local files included)', export_missing_recordings_detail:' ({0} supplemental recordings included)', export_failed:'Export failed: ', confirm_import_zip_overwrite:'Importing this ZIP backup will overwrite current data. Continue?', parsing_zip_backup:'Parsing ZIP backup…', backup_missing_metadata:'metadata.json is missing from the backup', missing_recordings_manifest_invalid:'Supplemental recording manifest is invalid', missing_recordings_manifest_invalid_id:'Supplemental recording manifest contains an invalid ID', recording_backup_index_invalid:'Recording backup index is invalid', recording_backup_chunk_invalid:'Backup chunk {1} is invalid for recording {0}', import_complete_files:'Import complete: {0} files restored', import_failed:'Import failed: ',
             indexeddb_unavailable:'IndexedDB is unavailable', transaction_aborted:'Transaction aborted: {0}', unknown_reason:'Unknown reason', recording_transaction_failed:'Recording transaction failed', recording_transaction_aborted:'Recording transaction was aborted', class_file_transaction_failed:'Class file transaction failed', class_file_transaction_aborted:'Class file transaction was aborted', recording_storage_module_not_loaded:'Recording storage module is not loaded', class_lecture_content_empty:'Class lecture content is empty', data_structure_corrupt:'Corrupted data structure: books/papers must be arrays'
@@ -7532,10 +7564,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             local_class_material_missing:'Support de cours local manquant : {0}', class_material_index_changed:"L’index des supports de cours a changé : {0}", class_note_content_missing:'Contenu du cours manquant : {0}', class_note_index_changed:"L’index des cours a changé : {0}", delete_cloud_class_material_failed:'Échec de suppression du support cloud : {0}', delete_cloud_class_note_failed:'Échec de suppression du cours cloud : {0}',
             notification_lecture_sync_title:'Synchronisation du cours terminée', notification_lecture_sync_body:'Le cours a été synchronisé dans le cloud', notification_abstract_sync_title:'Synchronisation du résumé terminée', notification_abstract_sync_body:'Le résumé a été synchronisé dans le cloud', network_endpoint_cors_error:'Erreur de réseau, d’endpoint ou de configuration CORS', permission_key_error:'Erreur d’autorisation ou d’identifiants', bucket_not_found:'Bucket introuvable',
             local_recording_chunk_corrupt:"Le segment local d’enregistrement {0} est corrompu", recording_source_size_failed:"Impossible de vérifier la taille de l’enregistrement source", cloud_recording_manifest_invalid:"Le manifeste cloud de l’enregistrement est invalide", cloud_recording_chunk_invalid:'Le segment cloud {0} est invalide', cloud_recording_chunk_hash_failed:'Échec de vérification du segment cloud {0}', delete_cloud_recording_manifest_failed:'Échec de suppression du manifeste cloud : {0}', delete_cloud_recording_chunk_failed:'Échec de suppression du segment cloud : {0}', delete_legacy_cloud_recording_failed:"Échec de suppression de l’ancien enregistrement cloud : {0}",
-            confirm_empty_local_overwrite_cloud:'Les données locales sont vides. Remplacer les données cloud non vides ?', upload_cancelled:'Envoi annulé', recording_not_fully_saved:"L’enregistrement n’est pas entièrement sauvegardé : {0}", cloud_index_repaired:'Index cloud réparé', count_lectures:'{0} cours', count_abstracts:'{0} résumés', count_class_materials:'{0} supports de cours', count_exercise_files:'{0} fichiers d’exercices', count_note_pages:'{0} pages de notes', count_note_media:'{0} médias de notes', confirm_empty_cloud_overwrite_local:'Les données cloud sont vides. Remplacer les données locales ?', restore_cancelled:'Restauration annulée', restore_notebook_detail:', plus {0} pages de notes et {1} médias',
+            confirm_empty_local_overwrite_cloud:'Les données locales sont vides. Remplacer les données cloud non vides ?', upload_cancelled:'Envoi annulé', cloud_index_repaired:'Index cloud réparé', count_lectures:'{0} cours', count_abstracts:'{0} résumés', count_class_materials:'{0} supports de cours', count_exercise_files:'{0} fichiers d’exercices', count_note_pages:'{0} pages de notes', count_note_media:'{0} médias de notes', confirm_empty_cloud_overwrite_local:'Les données cloud sont vides. Remplacer les données locales ?', restore_cancelled:'Restauration annulée', restore_notebook_detail:', plus {0} pages de notes et {1} médias',
             backup_progress:'Création… {0} %', backup_ready:'La sauvegarde est prête', backup_save_to_files:'Enregistrer dans Fichiers…', backup_download:'Télécharger', backup_large_hint:'Fichier volumineux : le téléchargement est recommandé.', backup_no_space:'Espace insuffisant pour créer la sauvegarde', backup_worker_failed:'Impossible de lancer la création de la sauvegarde', backup_unreadable_detail:' ({0} éléments illisibles non inclus)',
             check_update:'Rechercher des mises à jour', update_current_version:'Version actuelle : {0}', update_available:'Nouvelle version disponible', update_now:'Mettre à jour', update_checking:'Recherche de mises à jour…', update_latest:'Vous avez la dernière version', update_check_failed:'Échec de la recherche : ', update_applying:'Enregistrement et mise à jour…', update_failed:'Échec de la mise à jour : ', update_with_apk:'Mis à jour avec l’APK', update_wait_recording:'Enregistrement audio en cours. Mettez à jour ensuite', update_wait_export:'Sauvegarde en cours. Mettez à jour ensuite', update_wait_generating:'Génération en cours. Mettez à jour ensuite', update_wait_sync:'Synchronisation en cours. Mettez à jour ensuite',
             backup_incomplete:'Sauvegarde incomplète. Copiez-la ou exportez-la de nouveau', backup_corrupt:'Sauvegarde endommagée. Copiez-la ou exportez-la de nouveau', import_verifying:'Vérification… {0} %', import_restoring:'Restauration… {0} %', import_no_space:'Espace insuffisant pour importer la sauvegarde', update_wait_import:'Importation en cours. Veuillez patienter',
+            sync_issues_title:'Certains éléments n’ont pas été synchronisés', sync_issues_hint:'Le reste a été synchronisé. L’enregistrement se trouve peut-être encore sur l’appareil d’origine : lancez-y une synchronisation.', recording_unplayable_title:'Lecture impossible', recording_unplayable_hint:'L’enregistrement se trouve peut-être encore sur l’appareil d’origine : lancez-y une synchronisation, ou choisissez de nouveau le fichier.', recording_issue_missing:'Fichier audio manquant', recording_issue_damaged:'Fichier audio endommagé', recording_issue_busy:'Enregistrement en cours', recording_choose_file:'Choisir un fichier', recording_relinked:'Enregistrement restauré, envoi en cours', recording_download_failed:'L’enregistrement est dans le cloud mais n’a pas pu être téléchargé. Vérifiez le réseau', recording_duration_differs:'L’original dure {0} et le fichier choisi {1} : ce n’est peut-être pas le même enregistrement. L’utiliser quand même ?', confirm_delete_recording:'L’enregistrement sera aussi supprimé du cloud et de vos autres appareils, définitivement. Supprimer ?', confirm_delete_folder_recordings:'Ce dossier contient {0} enregistrements. Son contenu sera aussi supprimé du cloud et de vos autres appareils, définitivement. Supprimer ?',
             backup_file_too_large:'Le fichier de sauvegarde est trop volumineux', compressed_zip_unsupported:'Les entrées ZIP compressées ne sont pas prises en charge', zip_descriptor_unsupported:'Les descripteurs de données ZIP ne sont pas pris en charge', recording_backup_source_size_invalid:'Taille de source de sauvegarde invalide : {0}', recording_backup_manifest_invalid:'Manifeste de sauvegarde invalide : {0}', recording_backup_chunk_missing:"Le segment {1} de l’enregistrement {0} manque dans la sauvegarde", recording_backup_length_failed:'Échec de vérification de la longueur de la sauvegarde : {0}', unknown_recording_backup_source:'Source de sauvegarde inconnue : {0}', legacy_recording_missing:'Ancien enregistrement manquant : {0}', recording_backup_chunk_length_failed:'Échec de vérification de la longueur du segment : {0}', recording_backup_chunk_missing_simple:'Segment de sauvegarde manquant : {0}', recording_has_no_backup_data:"L’enregistrement ne contient aucune donnée à sauvegarder : {0}", stop_recording_before_backup:"Arrêtez l’enregistrement avant de créer une sauvegarde", packing_zip_backup:'Création de la sauvegarde ZIP…', recording_added_during_export:'Enregistrement ajouté pendant l’exportation',
             export_local_files_detail:' ({0} fichiers locaux inclus)', export_missing_recordings_detail:' ({0} enregistrements supplémentaires inclus)', export_failed:"Échec de l’exportation : ", confirm_import_zip_overwrite:'Importer cette sauvegarde ZIP remplacera les données actuelles. Continuer ?', parsing_zip_backup:'Analyse de la sauvegarde ZIP…', backup_missing_metadata:'metadata.json manque dans la sauvegarde', missing_recordings_manifest_invalid:'Le manifeste des enregistrements supplémentaires est invalide', missing_recordings_manifest_invalid_id:'Le manifeste contient un identifiant invalide', recording_backup_index_invalid:"L’index de sauvegarde des enregistrements est invalide", recording_backup_chunk_invalid:'Le segment {1} de l’enregistrement {0} est invalide', import_complete_files:'Importation terminée : {0} fichiers restaurés', import_failed:"Échec de l’importation : ",
             indexeddb_unavailable:'IndexedDB est indisponible', transaction_aborted:'Transaction interrompue : {0}', unknown_reason:'Raison inconnue', recording_transaction_failed:"Échec de la transaction d’enregistrement", recording_transaction_aborted:"La transaction d’enregistrement a été interrompue", class_file_transaction_failed:'Échec de la transaction du fichier de cours', class_file_transaction_aborted:'La transaction du fichier de cours a été interrompue', recording_storage_module_not_loaded:"Le module de stockage des enregistrements n’est pas chargé", class_lecture_content_empty:'Le contenu du cours est vide', data_structure_corrupt:'Structure de données corrompue : books/papers doivent être des tableaux'
@@ -15572,18 +15605,14 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     throw e;
                 }
 
-                // 所有课堂正文先于 metadata 提交，避免其它设备看见悬空索引。
-                let classroomPayloadSyncFailed = false;
+                // 所有课堂正文先于 metadata 提交，避免其它设备看见悬空索引。没传成的条目不会
+                // 进入云端索引，下一轮再试；其余数据照常推送。
                 for (const matId of (newMatIds || [])) {
                     const found = _findRecordingMaterial(matId);
                     if (found?.material?.type === 'recording') {
-                        if (found.material.recordingStatus === 'recording' ||
-                            classroomRecordingState?.id === found.material.id) continue;
                         try {
-                            if (found.material.recordingCloudCommitted !== true &&
-                                !await r2SyncRecording(found.material)) classroomPayloadSyncFailed = true;
+                            if (found.material.recordingCloudCommitted !== true) await r2SyncRecording(found.material);
                         } catch (e) {
-                            classroomPayloadSyncFailed = true;
                             console.warn('上传新录音失败:', matId, e);
                         }
                     } else if (found?.material) {
@@ -15593,7 +15622,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                             }
                         }
                         catch (e) {
-                            classroomPayloadSyncFailed = true;
                             console.warn('上传新课堂素材失败:', matId, e);
                         }
                     }
@@ -15607,12 +15635,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }
                     }
                     catch (e) {
-                        classroomPayloadSyncFailed = true;
                         console.warn('上传新课堂讲义失败:', noteId, e);
                     }
                 }
-                if (classroomPayloadSyncFailed) return;
-
                 await r2SyncChangedLectureContents();
                 await r2SyncAllNotebookPages();
 
@@ -16036,7 +16061,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         remoteBaseline
                     ),
                     notebooks: mergedNotebooks,
-                    classroom: stripClassroomData(mergedIntent, true),
+                    // 本机“未上传”的条目不进入云端索引，但云端已有的必须原样保留，
+                    // 否则其他设备会看到它消失
+                    classroom: window.ClassroomStorage.keepPublishedEntries(
+                        stripClassroomData(mergedIntent, true), remoteClassroom),
                     classroomTombstones: tombstones,
                     syncedAt: new Date().toISOString()
                 };
@@ -16641,9 +16669,17 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (!material?.id || material.type === 'recording') return false;
             let data = material.data;
             if (!data) data = await getFileData(classroomAssetDataKey(material.id)).catch(() => null);
-            if (!data) throw new Error(i18n('local_class_material_missing', material.id));
-            await r2PutObject('classroom/' + material.id, data,
-                material.mimeType || 'application/octet-stream');
+            if (data) {
+                await r2PutObject('classroom/' + material.id, data,
+                    material.mimeType || 'application/octet-stream');
+            } else if (material.assetCloudCommitted !== true) {
+                // 本机没有正文，也不确定云端有没有：有就取回来，没有才算缺失
+                data = await r2GetObject('classroom/' + material.id);
+                if (!data) throw new Error(i18n('local_class_material_missing', material.name || material.id));
+                await saveFileData(classroomAssetDataKey(material.id), data);
+            } else {
+                return false;   // 正文在云端，打开时再下载
+            }
             const current = _findRecordingMaterial(material.id);
             if (!current) throw new Error(i18n('class_material_index_changed', material.id));
             current.material.assetCloudCommitted = true;
@@ -17085,9 +17121,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (action === 'recording_upload' && fileId) {
                     const found = _findRecordingMaterial(fileId);
                     if (!found) return; // 已被删除任务取代，不再重试旧上传。
-                    if (found.material.recordingCloudCommitted !== true &&
-                        !await r2SyncRecording(found.material)) {
-                        throw new Error(i18n('recording_not_committed'));
+                    if (found.material.recordingCloudCommitted !== true) {
+                        const state = await r2SyncRecording(found.material);
+                        if (state === 'busy') throw new Error(i18n('recording_not_committed'));
+                        if (found.material.recordingMissing) return;   // 没有可上传的内容，重试也没用
                     }
                     metadataPublishResult = await r2SyncMetadataOnly({ classroomOnly: true });
                 } else if (action === 'classroom_upload' && fileId) {
@@ -17560,7 +17597,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 headers: headers,
                 mode: 'cors',
                 // 书目会由其他设备更新，默认 HTTP 缓存可能让本机读到数小时前的索引。
-                cache: key === 'metadata.json' ? 'no-store' : 'default',
+                // 录音清单同理：拿旧清单比较长短会误判谁更完整
+                cache: /(^|\/)(metadata|manifest)\.json$/.test(key) ? 'no-store' : 'default',
                 signal: options?.signal
             });
             
@@ -17662,32 +17700,68 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         const R2_RECORDING_GROUP_BYTES = 8 * 1024 * 1024;
 
-        async function r2SyncRecording(material) {
-            if (!material?.id) return false;
-            if (classroomRecordingState?.id === material.id || material.recordingStatus === 'recording' ||
-                material.recordingStatus === 'recovered-incomplete' || material.recordingStatus === 'external-backup') {
-                return false;
-            }
-            const sourceInfo = await _recordingSourceCandidates(material, { requireComplete: false });
-            if (!sourceInfo.candidates.length || !sourceInfo.candidates[0].complete) return false;
-            const prefix = 'classroom/recordings/' + material.id;
-            let previousManifest = null;
-            try {
-                const previousRaw = await r2GetObject(prefix + '/manifest.json');
-                if (previousRaw) previousManifest = JSON.parse(previousRaw);
-            } catch (e) {}
+        // 让云端拥有这条录音最完整的一份。返回：
+        //   'uploaded'  已上传本机的版本
+        //   'in-cloud'  云端已有同样或更完整的版本，无需上传
+        //   'missing'   本机和云端都没有
+        //   'damaged'   云端没有，本机的内容已损坏
+        //   'busy'      正在录音
+        // 短的版本任何时候都不会覆盖长的。网络等错误照常抛出。
+        async function r2SyncRecording(material, retried = false) {
+            if (!material?.id || classroomRecordingState?.id === material.id ||
+                material.recordingStatus === 'recording') return 'busy';
+            const { candidates } = await _recordingSourceCandidates(material, { requireComplete: false });
+            const longestBytes = candidates[0]?.byteLength || 0;
+            const isComplete = source => source.complete && !isPartialRecording(material);
+            const { remote, conditions } = await r2ReadRecordingManifest(material);
+            const remoteBytes = remote?.byteLength || 0;
 
+            const settle = async (state, problem) => {
+                const before = JSON.stringify([material.recordingMissing, material.recordingCloudCommitted]);
+                if (problem) material.recordingMissing = problem;
+                else {
+                    delete material.recordingMissing;
+                    material.recordingCloudCommitted = true;
+                }
+                if (JSON.stringify([material.recordingMissing, material.recordingCloudCommitted]) !== before) {
+                    if (!problem) material.recordingMetadataCloudCommitted = false;
+                    saveData();
+                }
+                return state;
+            };
+
+            // 本机没有文件：云端有就算完成，等播放时再下载
+            if (!longestBytes) return remote ? settle('in-cloud') : settle('missing', 'missing');
+            const localComplete = isComplete(candidates[0]);
+            const completesCloud = longestBytes === remoteBytes && remote.incomplete && localComplete;
+            if (longestBytes <= remoteBytes && !completesCloud) {
+                if (longestBytes === remoteBytes) {
+                    if (!remote.incomplete && isPartialRecording(material)) material.recordingStatus = 'ready';
+                } else if (!localComplete || !remote.incomplete) {
+                    // 本机只有较短的版本，换成云端更长的
+                    await r2RestoreRecording(material, remote).catch(e =>
+                        console.warn('[recording/r2] 云端版本下载失败，保留本机版本:', material.id, e));
+                }
+                return settle('in-cloud');
+            }
+
+            const prefix = 'classroom/recordings/' + material.id;
             let lastError = null;
-            const longestBytes = sourceInfo.candidates[0].byteLength;
+            let damaged = false;
             // A same-size mirror may rescue a corrupt copy. A shorter mirror is never
             // accepted silently because that would publish a truncated generation.
-            for (const source of sourceInfo.candidates.filter(item => item.complete && item.byteLength === longestBytes)) {
+            for (const source of candidates.filter(item => item.byteLength === longestBytes)) {
+                if (source.kind === 'idb' && !await recordingStore.ensureIntact(material.id)) {
+                    damaged = true;
+                    continue;
+                }
+                const manifest = source.kind === 'idb' ? await recordingStore.getManifest(material.id) : source.manifest;
                 const generation = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
                 const groups = [];
                 let parts = [];
                 let groupBytes = 0;
                 let uploadedBytes = 0;
-                const mimeType = source.manifest?.mimeType || source.nativeStatus?.mimeType ||
+                const mimeType = manifest?.mimeType || source.nativeStatus?.mimeType ||
                     source.blob?.type || material.mimeType || 'audio/webm';
 
                 const flushGroup = async () => {
@@ -17697,8 +17771,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     const sha256 = await sha256Hex(blob);
                     const key = prefix + '/generations/' + generation + '/' +
                         String(index).padStart(6, '0') + '.bin';
-                    await r2PutObject(key, blob, mimeType || 'application/octet-stream');
                     groups.push({ key, size: blob.size, offset: uploadedBytes, sha256 });
+                    await r2PutObject(key, blob, mimeType || 'application/octet-stream');
                     uploadedBytes += blob.size;
                     parts = [];
                     groupBytes = 0;
@@ -17712,7 +17786,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
                 try {
                     if (source.kind === 'idb') {
-                        for (let index = 0; index < source.manifest.chunkCount; index++) {
+                        for (let index = 0; index < manifest.chunkCount; index++) {
                             const chunk = await recordingStore.getChunk(material.id, index);
                             if (!(chunk instanceof Blob)) throw new Error(i18n('local_recording_chunk_corrupt', index));
                             await appendPart(chunk);
@@ -17740,17 +17814,21 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         id: material.id,
                         mimeType,
                         byteLength: source.byteLength,
-                        duration: source.manifest?.duration || material.duration || 0,
-                        startedAt: source.manifest?.startedAt || material.uploadedAt,
-                        stoppedAt: source.manifest?.stoppedAt || null,
-                        material: source.manifest?.material || {
+                        // 中断过的录音也备份，但标明不完整；之后有更长的版本会替换它
+                        ...(isComplete(source) ? {} : { incomplete: true }),
+                        duration: manifest?.duration || material.duration || 0,
+                        startedAt: manifest?.startedAt || material.uploadedAt,
+                        stoppedAt: manifest?.stoppedAt || null,
+                        material: manifest?.material || {
                             name: material.name, ref: material.ref, uploadedAt: material.uploadedAt
                         },
                         groups
                     };
                     // Immutable generation objects are written first. This single
-                    // manifest replacement is the remote commit point.
-                    await r2PutObject(prefix + '/manifest.json', JSON.stringify(remoteManifest), 'application/json');
+                    // manifest replacement is the remote commit point. The condition makes
+                    // it fail if another device replaced the manifest in the meantime.
+                    await r2PutObject(prefix + '/manifest.json', JSON.stringify(remoteManifest), 'application/json', conditions);
+                    delete material.recordingMissing;
                     material.recordingCloudCommitted = true;
                     material.recordingMetadataCloudCommitted = false;
                     material.recordingCloudSyncedAt = new Date().toISOString();
@@ -17758,26 +17836,52 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
                     // The old generation remains valid until after the commit. Cleanup
                     // is best-effort and cannot invalidate the new manifest.
-                    for (const oldGroup of (previousManifest?.groups || [])) {
+                    for (const oldGroup of (remote?.groups || [])) {
                         if (!groups.some(group => group.key === oldGroup.key)) {
                             await r2DeleteObject(oldGroup.key).catch(() => {});
                         }
                     }
-                    return true;
+                    return 'uploaded';
                 } catch (e) {
                     lastError = e;
                     console.warn('[recording/r2] source ' + source.kind + ' failed:', e);
+                    // 没有提交清单的分块不会被任何人引用，删掉以免占用云端空间
+                    for (const group of groups) await r2DeleteObject(group.key).catch(() => {});
+                    if (e?.status === 412) {
+                        if (retried) throw e;
+                        return r2SyncRecording(material, true);
+                    }
                 }
             }
             if (lastError) throw lastError;
-            return false;
+            return remote ? settle('in-cloud') : settle('damaged', damaged ? 'damaged' : 'missing');
+        }
+
+        // 中断后恢复的录音：只保住了一部分内容
+        function isPartialRecording(material) {
+            return material?.recordingStatus === 'recovered-incomplete' || material?.recordingStatus === 'external-backup';
+        }
+
+        // 读取云端清单，以及覆盖它时应带的并发条件。清单内容无效时按“云端没有”处理
+        async function r2ReadRecordingManifest(material) {
+            const result = await r2GetObject('classroom/recordings/' + material.id + '/manifest.json', { withMetadata: true });
+            const conditions = result.missing ? { ifNoneMatch: '*' } : result.etag ? { ifMatch: result.etag } : {};
+            let remote = null;
+            if (result.data) {
+                try { remote = parseRecordingManifest(result.data, material); } catch (e) {
+                    console.warn('[recording/r2] 云端清单无效:', material.id, e);
+                }
+            }
+            return { remote, conditions };
         }
 
         async function r2GetRecordingManifest(material) {
             if (!material?.id) return null;
-            const prefix = 'classroom/recordings/' + material.id;
-            const raw = await r2GetObject(prefix + '/manifest.json');
-            if (!raw) return null;
+            const raw = await r2GetObject('classroom/recordings/' + material.id + '/manifest.json');
+            return raw ? parseRecordingManifest(raw, material) : null;
+        }
+
+        function parseRecordingManifest(raw, material) {
             const remote = JSON.parse(raw);
             const validGroups = Array.isArray(remote.groups) && remote.groups.length > 0 &&
                 remote.groups.every(group => typeof group?.key === 'string' && group.key &&
@@ -17798,6 +17902,20 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const remote = knownRemote || await r2GetRecordingManifest(material);
             if (!remote) return null;
             initRecordingStore();
+            // 本机已有同样长或更长的完好版本：不下载，更不能用短的覆盖长的
+            const { candidates } = await _recordingSourceCandidates(material, { requireComplete: false });
+            const local = candidates[0];
+            if (local && local.byteLength >= remote.byteLength &&
+                (local.kind !== 'idb' || await recordingStore.ensureIntact(material.id))) {
+                const cloudIsCurrent = local.byteLength === remote.byteLength;
+                if (material.recordingMissing || material.recordingCloudCommitted !== cloudIsCurrent) {
+                    delete material.recordingMissing;
+                    material.recordingCloudCommitted = cloudIsCurrent;   // 本机更长：留待下次同步上传
+                    material.recordingMetadataCloudCommitted = false;
+                    saveData();
+                }
+                return recordingStore.getManifest(material.id);
+            }
             const localManifest = {
                 format: window.RecordingStorage.FORMAT,
                 version: 1,
@@ -17825,7 +17943,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             material.recordingMetadataCloudCommitted =
                 material.recordingMetadataCloudCommitted === true;
             material.storageFormat = window.RecordingStorage.FORMAT;
-            material.recordingStatus = 'ready';
+            material.recordingStatus = remote.incomplete ? 'recovered-incomplete' : 'ready';
+            delete material.recordingMissing;
             delete material.recordingDataIncluded;
             delete material.recordingBackupIncomplete;
             saveData();
@@ -17957,6 +18076,79 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return picked;
         }
 
+        // 录音同步结果 → 给用户看的原因；成功时返回 null
+        function recordingSyncProblem(state) {
+            return { missing: i18n('recording_issue_missing'), damaged: i18n('recording_issue_damaged'),
+                busy: i18n('recording_issue_busy') }[state] || null;
+        }
+
+        // 列出没能同步的课堂内容。缺失或损坏的录音可以当场重新选择文件
+        function showSyncIssues(issues, title = 'sync_issues_title', hint = 'sync_issues_hint') {
+            document.getElementById('syncIssuesTitle').textContent = i18n(title);
+            document.getElementById('syncIssuesHint').textContent = i18n(hint);
+            document.getElementById('syncIssuesList').innerHTML = issues.map(issue => `
+                <div class="sync-issue">
+                    <div class="sync-issue-text">
+                        <div class="sync-issue-name">${escapeHtml(issue.name)}</div>
+                        <div class="sync-issue-detail">${escapeHtml(issue.place)}</div>
+                        <div class="sync-issue-reason">${escapeHtml(issue.reason)}</div>
+                    </div>
+                    ${issue.canRelink ? `<button onclick="pickRecordingFile('${issue.id}')">${i18n('recording_choose_file')}</button>` : ''}
+                </div>`).join('');
+            showModal('syncIssuesModal');
+        }
+
+        function pickRecordingFile(id) {
+            const input = document.getElementById('recordingRelinkInput');
+            input.dataset.recordingId = id;
+            input.value = '';
+            input.click();
+        }
+
+        // 为缺失或损坏的录音重新选择原文件，内容原子替换后再上传
+        async function relinkRecordingFile(event) {
+            const input = event.target;
+            const file = input.files && input.files[0];
+            const id = input.dataset.recordingId;
+            const found = id && _findRecordingMaterial(id);
+            if (!file || !found) return;
+            try {
+                showToast(i18n('toast_processing'));
+                const duration = await _probeAudioDuration(file).catch(() => 0);
+                const expected = Number(found.material.duration) || 0;
+                if (expected && duration && Math.abs(duration - expected) > Math.max(5, expected * 0.05) &&
+                    !confirm(i18n('recording_duration_differs', formatRecordingDuration(expected), formatRecordingDuration(duration)))) return;
+                initRecordingStore();
+                const mimeType = file.type || found.material.mimeType || 'audio/webm';
+                await recordingStore.replaceWithFile({
+                    id, mimeType, duration: duration || expected, startedAt: found.material.uploadedAt,
+                    material: {
+                        classroomType: found.type, folderId: found.folder.id, sessionId: found.session.id,
+                        name: found.material.name, ref: found.material.ref, uploadedAt: found.material.uploadedAt
+                    }
+                }, new Blob([file], { type: mimeType }));
+                const { material, folder, session, type } = _findRecordingMaterial(id) || found;
+                delete material.recordingMissing;
+                Object.assign(material, {
+                    mimeType, duration: duration || expected, storageFormat: window.RecordingStorage.FORMAT,
+                    recordingStatus: 'ready', recordingCloudCommitted: false, recordingMetadataCloudCommitted: false
+                });
+                saveData();
+                hideModal('syncIssuesModal');
+                showToast(i18n('recording_relinked'));
+                if (currentClassroomSession?.sessionId === session.id) renderClassroomSessionDetail(folder, session, type);
+                triggerSyncOnFileChange(id, 'recording_upload');
+            } catch (e) {
+                console.error('[recording] 重新选择文件失败:', e);
+                showToast(i18n('rec_save_failed') + ': ' + e.message);
+            }
+        }
+
+        function formatRecordingDuration(seconds) {
+            const total = Math.round(Number(seconds) || 0);
+            return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+        }
+
         async function syncToR2() {
             const config = appData.settings.r2Config;
             if (!config || !config.accessKeyId) {
@@ -18007,25 +18199,33 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     allowEmptyMetadataOverwrite = true;
                 }
                 // 课堂正文（录音、照片/文件、AI 讲义）必须全部先于 metadata 提交。
-                let uploadedMaterials = 0;
-                let uploadedClassroomNotes = 0;
+                // 单项失败只记录下来：它不会进入云端索引，也不该挡住其余数据。
+                const syncIssues = [];
                 for (const listKey of ['courses', 'seminars']) {
                     for (const folder of (appData.classroom?.[listKey] || [])) {
                         for (const session of (folder.sessions || [])) {
-                            for (const mat of (session.sourceFolder || [])) {
-                                if (mat.type === 'recording') {
-                                    if (!await r2SyncRecording(mat)) {
-                                        throw new Error(i18n('recording_not_fully_saved', mat.id));
-                                    }
-                                } else {
-                                    await r2SyncClassroomAsset(mat);
-                                    uploadedMaterials++;
+                            const attempt = async (item, name, action) => {
+                                let reason = null;
+                                try { reason = await action(); } catch (e) {
+                                    if (!navigator.onLine) throw e;   // 断网时没必要逐项试完
+                                    console.warn('[sync] 课堂内容未同步:', item.id, e);
+                                    reason = e.message;
                                 }
+                                if (reason) syncIssues.push({
+                                    id: item.id, name, reason,
+                                    place: folder.name + ' · ' + session.title,
+                                    canRelink: !!item.recordingMissing
+                                });
+                            };
+                            for (const mat of (session.sourceFolder || [])) {
+                                await attempt(mat, mat.name || mat.ref, async () => {
+                                    if (mat.type === 'recording') return recordingSyncProblem(await r2SyncRecording(mat));
+                                    await r2SyncClassroomAsset(mat);
+                                });
                             }
                             for (const note of (session.notes || [])) {
                                 if (!note.contentKey) continue;
-                                await r2SyncClassroomNote(note);
-                                uploadedClassroomNotes++;
+                                await attempt(note, note.title || i18n('note_default'), async () => { await r2SyncClassroomNote(note); });
                             }
                         }
                     }
@@ -18148,6 +18348,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 }
 
                 showToast(i18n('sync_done_detail', uploadedFiles, uploadedLectures, uploadedAbstracts));
+                if (syncIssues.length) showSyncIssues(syncIssues);
             } catch (err) {
                 console.error('Sync to R2 failed:', err);
                 showToast(i18n('toast_sync_failed') + err.message);
@@ -18368,8 +18569,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 策略：
         //   - folder 级别按 id 合并；本地有云端没有且 createdAt > cloudSyncedAtMs 则保留
         //   - session 级别按 id 合并；同上
-        //   - sourceFolder (素材) 按 id 合并，取并集；本地有云端没有且 uploadedAt > cloudSyncedAtMs 保留
-        //   - notes (笔记) 按 id 合并，取并集；本地有云端没有且 generatedAt > cloudSyncedAtMs 保留
+        //   - sourceFolder (素材) 和 notes (笔记) 按 id 合并，取并集。云端没有不等于已删除，
+        //     只有删除记录（tombstone）才会移除条目，调用方在合并前已按删除记录过滤
         //   - 同一笔记的 progress/maxProgress 取较大值
         function classroomMaterialIsPending(material) {
             if (!material) return false;
@@ -18463,70 +18664,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return merged;
         }
 
+        // 合并规则见 classroom-storage.js
         function mergeClassroomMaterials(cloudMats, localMats, baseline) {
-            if (window.ClassroomStorage?.mergeClassroomMaterials) {
-                return window.ClassroomStorage.mergeClassroomMaterials(cloudMats, localMats, baseline);
-            }
-            const cm = cloudMats || [];
-            const lm = localMats || [];
-            const cloudIds = new Set(cm.map(m => m && m.id).filter(Boolean));
-            const merged = [...cm];
-
-            // 本地有、云端没有的素材：如果 uploadedAt > baseline 则为本地新加，保留
-            lm.forEach(mat => {
-                if (!mat || !mat.id || cloudIds.has(mat.id)) return;
-                // 本地录音字节可能尚在排队上传；没有显式 tombstone 时绝不能按云端
-                // baseline 丢弃，否则会留下无法访问的本地录音块。
-                if (classroomMaterialIsPending(mat)) { merged.push(mat); return; }
-                const uploadedMs = mat.uploadedAt ? Date.parse(mat.uploadedAt) : NaN;
-                if (!isNaN(uploadedMs) && uploadedMs > baseline) {
-                    merged.push(mat);
-                }
-            });
-
-            return merged;
+            return window.ClassroomStorage.mergeClassroomMaterials(cloudMats, localMats, baseline);
         }
 
         function mergeClassroomNotes(cloudNotes, localNotes, baseline) {
-            if (window.ClassroomStorage?.mergeClassroomNotes) {
-                return window.ClassroomStorage.mergeClassroomNotes(cloudNotes, localNotes, baseline);
-            }
-            const cn = cloudNotes || [];
-            const ln = localNotes || [];
-            const localMap = {};
-            ln.forEach(n => { if (n && n.id) localMap[n.id] = n; });
-            const cloudIds = new Set(cn.map(n => n && n.id).filter(Boolean));
-
-            // 对云端已有的笔记，合并阅读进度（取较大值），讲义问 AI 的对话记录按 chatUpdatedAt 取新
-            const merged = cn.map(cNote => {
-                if (!cNote || !cNote.id) return cNote;
-                const lNote = localMap[cNote.id];
-                if (!lNote) return cNote;
-                const chatSource = (Number(lNote.chatUpdatedAt) || 0) > (Number(cNote.chatUpdatedAt) || 0) ? lNote : cNote;
-                return {
-                    ...cNote,
-                    progress: Math.max(cNote.progress || 0, lNote.progress || 0),
-                    maxProgress: Math.max(cNote.maxProgress || 0, lNote.maxProgress || 0),
-                    ...(chatSource.chatUpdatedAt !== undefined
-                        ? { chatHistory: chatSource.chatHistory, chatUpdatedAt: chatSource.chatUpdatedAt }
-                        : {})
-                };
-            });
-
-            // 本地有、云端没有的笔记：如果 generatedAt > baseline 则为本地新加，保留
-            ln.forEach(lNote => {
-                if (!lNote || !lNote.id || cloudIds.has(lNote.id)) return;
-                if (classroomNoteIsPending(lNote)) {
-                    merged.push(lNote);
-                    return;
-                }
-                const generatedMs = lNote.generatedAt ? Date.parse(lNote.generatedAt) : NaN;
-                if (!isNaN(generatedMs) && generatedMs > baseline) {
-                    merged.push(lNote);
-                }
-            });
-
-            return merged;
+            return window.ClassroomStorage.mergeClassroomNotes(cloudNotes, localNotes, baseline);
         }
 
         async function cleanupClassroomEntriesRemovedByMerge(previousClassroom, mergedClassroom) {
@@ -18553,9 +18697,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                             if (!material?.id || materialIds.has(material.id)) continue;
                             const action = material.type === 'recording'
                                 ? 'recording_delete' : 'classroom_delete';
-                            const tombstoned = classroomHasDeletionTombstone(material.id, action,
-                                { folderId: folder.id });
-                            if (!tombstoned && classroomMaterialIsPending(material)) continue;
+                            // 正文删掉就找不回来了：没有明确的删除记录，一律保留
+                            if (!classroomHasDeletionTombstone(material.id, action,
+                                { folderId: folder.id })) continue;
                             if (material.type === 'recording') {
                                 cleanup.push((async () => {
                                     initRecordingStore();
@@ -18569,9 +18713,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         }
                         for (const note of (session.notes || [])) {
                             if (!note?.id || noteIds.has(note.id)) continue;
-                            const tombstoned = classroomHasDeletionTombstone(note.id,
-                                'classroom_note_delete', { folderId: folder.id });
-                            if (!tombstoned && classroomNoteIsPending(note)) continue;
+                            if (!classroomHasDeletionTombstone(note.id,
+                                'classroom_note_delete', { folderId: folder.id })) continue;
                             cleanup.push(deleteClassroomNoteData(note, false));
                         }
                     }
@@ -19482,7 +19625,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const mimeType = material.mimeType || source.blob?.type ||
                 source.nativeStatus?.mimeType || source.manifest?.mimeType || 'audio/webm';
             if (source.kind === 'idb') {
-                const manifest = source.manifest;
+                if (!await recordingStore.ensureIntact(material.id)) {
+                    throw new Error(i18n('recording_backup_length_failed', material.id));
+                }
+                const manifest = await recordingStore.getManifest(material.id);   // 修复过的录音会换清单
                 const chunkCount = Number(manifest?.chunkCount || 0);
                 if (!Number.isSafeInteger(chunkCount) || chunkCount < 1) {
                     throw new Error(i18n('recording_backup_manifest_invalid', material.id));
@@ -25428,9 +25574,11 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         }
 
         async function deleteClassroomFolder(type, folderId) {
-            if (!confirm(i18n('confirm_delete'))) return;
             const list = type === 'course' ? appData.classroom.courses : appData.classroom.seminars;
             const idx = list.findIndex(f => f.id === folderId);
+            const recordings = (list[idx]?.sessions || []).flatMap(session => session.sourceFolder || [])
+                .filter(material => material.type === 'recording').length;
+            if (!confirm(recordings ? i18n('confirm_delete_folder_recordings', recordings) : i18n('confirm_delete'))) return;
             if (idx >= 0) {
                 const folder = list[idx];
                 // 父子 tombstone 与删除后的索引一次写入 localStorage；正文清理发生在后。
@@ -25595,7 +25743,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                         </div>
                         <div class="classroom-material-info">
                             <div class="classroom-material-name">${escapeHtml(mat.name)}</div>
-                            <div class="classroom-material-ref">${escapeHtml(mat.ref)}${durLabel}</div>
+                            <div class="classroom-material-ref">${escapeHtml(mat.ref)}${durLabel}${mat.recordingMissing
+                                ? ` · <span style="color:#ef4444;">${i18n(mat.recordingMissing === 'damaged' ? 'recording_issue_damaged' : 'recording_issue_missing')}</span>` : ''}</div>
                         </div>
                     </div>`;
                 });
@@ -25666,7 +25815,6 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
 
         async function deleteClassroomMaterial(type, folderId, sessionId, matId) {
             closeLongPressMenu();
-            if (!confirm(i18n('confirm_delete'))) return;
             const folder = getClassroomFolder(type, folderId);
             if (!folder) return;
             const session = (folder.sessions || []).find(s => s.id === sessionId);
@@ -25674,6 +25822,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const idx = session.sourceFolder.findIndex(m => m.id === matId);
             if (idx < 0) return;
             const material = session.sourceFolder[idx];
+            if (!confirm(i18n(material.type === 'recording' ? 'confirm_delete_recording' : 'confirm_delete'))) return;
             session.sourceFolder.splice(idx, 1);
             if (!enqueueClassroomSyncAction(matId,
                 material.type === 'recording' ? 'recording_delete' : 'classroom_delete')) {
@@ -27982,7 +28131,15 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
 
             if (mat.type === 'recording') {
                 const recordingBlob = await getRecordingBlob(mat);
-                if (!recordingBlob?.size) { showToast(i18n('rec_save_failed')); return; }
+                if (!recordingBlob?.size) {
+                    if (mat.recordingCloudCommitted === true) { showToast(i18n('recording_download_failed')); return; }
+                    showSyncIssues([{
+                        id: mat.id, name: mat.name || mat.ref, place: folder.name + ' · ' + session.title,
+                        reason: i18n(mat.recordingMissing === 'damaged' ? 'recording_issue_damaged' : 'recording_issue_missing'),
+                        canRelink: true
+                    }], 'recording_unplayable_title', 'recording_unplayable_hint');
+                    return;
+                }
                 // 播放录音
                 const overlay = document.createElement('div');
                 overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;cursor:pointer;';

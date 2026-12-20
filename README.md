@@ -189,6 +189,8 @@ AI 识题完成前不要关闭任务页面。照片应尽量正对、无阴影�
 4. API Key 和 R2 配置本身只保留在设备本地，不随 R2 元数据上传；新设备仍需自行配置这些凭据。
 5. 首次迁移或准备清空设备时，优先保留一份完整 ZIP。R2 是同步副本，不应作为唯一备份。
 6. 讲义阅读进度在阅读时只写本地，退出讲义或应用切到后台时统一上传一次；讲义正文只在重新生成后才会上传，未改动的章节不会被重复传输。
+7. 个别录音、照片或讲义同步失败时，其余数据照常同步，结束后会列出没同步的内容和原因。录音文件缺失时，可以在当初录制的设备上同步一次，或重新选择原文件。
+8. 录音只会被更长、更完整的版本替换；只有手动删除才会删掉录音，并且会同时从云端和其他设备删除。
 
 ### 10. BOOX / 墨水屏兼容性
 
@@ -358,7 +360,7 @@ Settings include user/AI profiles, notifications, photo retention, exercise time
 
 **Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. It is written to disk record by record in a separate worker, so large libraries do not exhaust memory. On iPad and iPhone, choose **Save to Files** or **Download** when packing finishes. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. The whole ZIP is verified first; an incomplete or damaged file is rejected before any local data changes. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
 
-**Cloudflare R2 sync** is optional. Enter the access key, secret, endpoint, and bucket, test the connection, then use manual upload/restore or enable scheduled/on-change sync. API keys and the R2 configuration itself remain local and must be configured again on a new device. Keep a full ZIP for migrations; R2 should not be the only backup. Lecture reading progress is written locally while you read and uploaded once when you leave the lecture or the app goes to the background; lecture bodies are uploaded only after they are regenerated, so unchanged chapters are never re-sent.
+**Cloudflare R2 sync** is optional. Enter the access key, secret, endpoint, and bucket, test the connection, then use manual upload/restore or enable scheduled/on-change sync. API keys and the R2 configuration itself remain local and must be configured again on a new device. Keep a full ZIP for migrations; R2 should not be the only backup. Lecture reading progress is written locally while you read and uploaded once when you leave the lecture or the app goes to the background; lecture bodies are uploaded only after they are regenerated, so unchanged chapters are never re-sent. If a recording, photo, or note cannot be synced, everything else still is, and the skipped items are listed with the reason. For a missing recording, sync once from the device that made it or choose the original file again. A recording is only ever replaced by a longer or more complete version, and it is removed only when you delete it, which also deletes it from the cloud and your other devices.
 
 ### 10. BOOX / E Ink compatibility
 
