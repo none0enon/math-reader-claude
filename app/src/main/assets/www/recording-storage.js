@@ -176,8 +176,46 @@
                 parts.push(blob);
                 bytes += blob.size;
             }
-            if (bytes !== manifest.byteLength) throw new Error('Recording byte length does not match manifest');
-            return new Blob(parts, { type: manifest.mimeType || 'audio/webm' });
+            // Joining the chunks reveals their stored size; blob.size may repeat the size
+            // that was requested when Safari stored a whole file in place of a slice.
+            const joined = new Blob(parts, { type: manifest.mimeType || 'audio/webm' });
+            if (bytes === manifest.byteLength && joined.size === manifest.byteLength) return joined;
+            if (await this.ensureIntact(id)) return this.getBlob(id);
+            throw new Error('Recording byte length does not match manifest');
+        }
+
+        // Checks that every chunk is present and holds the bytes the manifest promises.
+        // Uploads damaged by Safari kept the whole original file in each chunk, so the
+        // first chunk is enough to rebuild them. Resolves to false if the copy is unusable.
+        async ensureIntact(id) {
+            id = assertId(id);
+            await this.drain(id);
+            const manifest = await this.getManifest(id);
+            if (!manifest || manifest.chunkCount < 1) return false;
+            const namespace = chunkNamespace(manifest);
+            const parts = [];
+            for (let index = 0; index < manifest.chunkCount; index++) {
+                const part = await this.adapter.get(chunkKey(namespace, index));
+                if (part == null) return false;
+                parts.push(asBlob(part, manifest.mimeType));
+            }
+            if (new Blob(parts).size === manifest.byteLength) return true;
+            const original = new Blob([parts[0]], { type: manifest.mimeType });
+            if (manifest.chunkCount < 2 || original.size !== manifest.byteLength) return false;
+            await this.replaceWithFile(manifest, original);
+            return true;
+        }
+
+        // Atomically replaces a recording's content with a complete file.
+        async replaceWithFile(meta, value) {
+            const file = asBlob(value, meta && meta.mimeType);
+            const step = this.importChunkBytes;
+            return this.restore(Object.assign({}, meta, {
+                format: FORMAT,
+                version: 1,
+                chunkCount: Math.ceil(file.size / step),
+                byteLength: file.size
+            }), async index => file.slice(index * step, Math.min(file.size, (index + 1) * step), file.type));
         }
 
         async importBlob(meta, value) {
