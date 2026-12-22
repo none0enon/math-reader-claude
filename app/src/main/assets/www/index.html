@@ -7940,6 +7940,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 try { flushReaderInk(); } catch (e) {}
                 try { flushBlobSave(); } catch (e) {}
                 try { inkLive.release(); } catch (e) {}
+                try { flushNotebookMetadataPublish(); } catch (e) {}
                 try {
                     if (classroomRecordingState?.recorder?.state === 'recording') {
                         classroomRecordingState.recorder.requestData();
@@ -15140,9 +15141,27 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // metadata 是整份快照，一批变更只需要最后发布一次。队列里还排着会发布完整
         // 快照的任务时，当前任务就把发布权让给它，避免一批讲义生成产生多次同步。
         function syncActionPublishesFullMetadata(action) {
-            return !CLASSROOM_ONLY_METADATA_ACTIONS.includes(action);
+            return !CLASSROOM_ONLY_METADATA_ACTIONS.includes(action) && action !== 'notebook_page_update';
         }
         let r2DeferredMetadataPublish = false;
+
+        // 写笔记时每次停笔都会保存页面。页面正文单独上传就够了，整份 metadata.json 带着全部批注图片，
+        // 每停一次笔就下载、合并、再上传一遍，内存会被撑爆导致闪退。所以停笔一分钟、关闭笔记本或
+        // 切到后台时才发布一次。应用在此之前被关掉也不会漏：下次启动时发现本机笔记本较新，会补发。
+        const NB_METADATA_PUBLISH_IDLE_MS = 60 * 1000;
+        let nbMetadataPublishTimer = null;
+        let nbMetadataChanges = 0;   // 每推迟一次加一；整份发布成功时据此判断期间有没有新的改动
+        function scheduleNotebookMetadataPublish() {
+            nbMetadataChanges++;
+            clearTimeout(nbMetadataPublishTimer);
+            nbMetadataPublishTimer = setTimeout(flushNotebookMetadataPublish, NB_METADATA_PUBLISH_IDLE_MS);
+        }
+        function flushNotebookMetadataPublish() {
+            if (!nbMetadataPublishTimer) return;
+            clearTimeout(nbMetadataPublishTimer);
+            nbMetadataPublishTimer = null;
+            triggerSyncOnFileChange(null, 'notebook_metadata_publish');
+        }
 
         function mergeClassroomTombstones(...sources) {
             const merged = new Map();
@@ -15921,7 +15940,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (knownCloudStr === undefined) {
                 try { cloudStr = await r2GetObject('metadata.json'); } catch (e) { /* 云端还没有 metadata，直接允许 */ }
             }
-            if (!cloudStr) return true;
+            if (!cloudStr && !knownCloud) return true;
             let cloud = knownCloud || null;
             if (!cloud) {
                 try { cloud = JSON.parse(cloudStr); } catch (e) { return true; }
@@ -15929,7 +15948,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const cloudCounts = metaDataCounts(cloud);
             const localCounts = metaDataCounts(localMeta);
             const day = new Date().toISOString().slice(0, 10);
-            if (_cloudMetaBackupDay !== day && cloudCounts.total > 0) {
+            if (cloudStr && _cloudMetaBackupDay !== day && cloudCounts.total > 0) {
                 try {
                     await r2PutObject('metadata.backup.' + new Date().getDay() + '.json', cloudStr, 'application/json');
                     _cloudMetaBackupDay = day;
@@ -15982,6 +16001,28 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return copy;
         }
 
+        // 序列化成 Blob。metadata.json 里有全部批注图片：拼成一个大字符串再编码上传，内存里会同时有好几份，
+        // 中文内容还会让整个字符串占双倍空间。长字符串改为原样放进 Blob，结果与 JSON.stringify 逐字相同
+        function r2JsonBlob(value) {
+            const marker = 'r2long' + Math.random().toString(36).slice(2) + '_';
+            const long = [];
+            const text = JSON.stringify(value, (key, v) =>
+                typeof v === 'string' && v.length >= 65536 ? marker + (long.push(v) - 1) : v);
+            const parts = [];
+            const pattern = new RegExp('"' + marker + '(\\d+)"', 'g');
+            let from = 0;
+            for (let match; long.length && (match = pattern.exec(text));) {
+                parts.push(text.slice(from, match.index));
+                const v = long[Number(match[1])];
+                // 批注图片只有 base64 等无需转义的字符，直接放进引号；其余的照常转义
+                if (/["\\\u0000-\u001f\ud800-\udfff]/.test(v)) parts.push(JSON.stringify(v));
+                else parts.push('"', v, '"');
+                from = match.index + match[0].length;
+            }
+            parts.push(from ? text.slice(from) : text);
+            return new Blob(parts, { type: 'application/json' });
+        }
+
         async function r2PublishMetadataWithCas(localMetadata, classroomIntent, options = {}) {
             // 这是 metadata.json 所有发布路径的最后一道门（包括手动全量同步和
             // 云端尚无 metadata 时的课堂首传）。刷新 exercises 快照，确保刚上传
@@ -16002,6 +16043,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     } catch (e) {
                         throw new Error(i18n('cloud_metadata_corrupt'));
                     }
+                    // 全文只有当天第一次备份时还要用，否则解析完就放掉，合并和上传期间不再占着
+                    if (_cloudMetaBackupDay === new Date().toISOString().slice(0, 10)) remoteResult.data = null;
                 }
 
                 const tombstones = mergeClassroomTombstones(
@@ -16086,8 +16129,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     : remoteResult?.etag
                         ? { ifMatch: remoteResult.etag }
                         : {};
+                // 云端旧版本已经合并完。上传可能要很久，期间不再留着它的全文和解析结果
+                if (remoteResult) remoteResult.data = null;
+                remoteMetadata = null;
                 try {
-                    await r2PutObject('metadata.json', JSON.stringify(candidate), 'application/json', conditions);
+                    await r2PutObject('metadata.json', r2JsonBlob(candidate), 'application/json', conditions);
 
                     // 把本轮 CAS 读取到的其它设备课堂新增项合并回当前活对象；等待网络
                     // 期间刚创建的本地 pending 项仍由 merge 规则保留。
@@ -16145,6 +16191,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const settingsToSync = stripApiSettingsFrom(appData.settings);
             delete settingsToSync.r2Config;
             const classroomIntent = stripClassroomData(appData.classroom, false);
+            const notebookChangesBefore = nbMetadataChanges;
             const metadata = {
                 books: appData.books.map(b => cleanDocForSync(b)),
                 papers: appData.papers.map(p => cleanDocForSync(p)),
@@ -16164,6 +16211,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             // 完整快照已提交，此前让出发布权的任务无需再补发
             if (!options.classroomOnly && result?.casCommitted) {
                 r2DeferredMetadataPublish = false;
+                if (nbMetadataChanges === notebookChangesBefore) {
+                    clearTimeout(nbMetadataPublishTimer);
+                    nbMetadataPublishTimer = null;
+                }
             }
             scheduleClaudeIndexPublish();
             return result;
@@ -16853,6 +16904,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return 'local';
         }
 
+        // 笔记里的图片和音频每次都以新编号保存、之后不再改动：同一次打开里上传过就不必每次停笔都重传
+        const r2UploadedNotebookMedia = new Set();
+        function r2NotebookMediaUploadKey(mediaKey) {
+            const config = appData.settings?.r2Config || {};
+            return [config.endpoint, config.bucketName, mediaKey].join('|');
+        }
+
         async function r2SyncNotebookPageBundle(pageId) {
             if (!pageId) return;
             const page = (appData.notebooks?.items || [])
@@ -16905,9 +16963,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (page && page.bgImage) mediaIds.add(page.bgImage);
             for (const mid of mediaIds) {
                 const mediaKey = 'nbmedia_' + mid;
+                const uploadedKey = r2NotebookMediaUploadKey(mediaKey);
+                if (r2UploadedNotebookMedia.has(uploadedKey)) continue;
                 const mData = await getFileData(mediaKey).catch(() => null);
                 if (mData) {
                     await r2PutObject('notebooks/media/' + mediaKey, mData, 'application/octet-stream');
+                    r2UploadedNotebookMedia.add(uploadedKey);
                 } else {
                     const cloudMedia = await r2GetObjectWithTimeout('notebooks/media/' + mediaKey, 5000);
                     if (cloudMedia) await saveFileData(mediaKey, cloudMedia);
@@ -17145,6 +17206,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         await r2SyncClassroomNote(found.note);
                     }
                     metadataPublishResult = await r2SyncMetadataOnly({ classroomOnly: true });
+                } else if (action === 'notebook_page_update') {
+                    // 页面正文已在上面上传；整份 metadata 推迟发布，见 scheduleNotebookMetadataPublish
+                    scheduleNotebookMetadataPublish();
                 } else {
                     const notebookWasDeleted = action === 'notebook_metadata_update' && fileId &&
                         !(appData.notebooks?.items || []).some(notebook => notebook?.id === fileId);
@@ -17293,7 +17357,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     'lecture_upload', 'abstract_upload',
                     'notebook_close', 'notebook_page_add', 'notebook_page_update',
                     'notebook_page_delete', 'notebook_page_reorder', 'notebook_metadata_update',
-                    'notebook_review_add', 'notebook_review_update',
+                    'notebook_review_add', 'notebook_review_update', 'notebook_metadata_publish',
                     'exercise_grading_commit'].includes(action);
                 if (retryableClassroomAction &&
                     (config.autoSyncEnabled || config.autoSyncOnChange) && Number(attempt || 0) < 8) {
