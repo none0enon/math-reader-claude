@@ -1,6 +1,7 @@
-// Service Worker：保证每次打开应用都是最新版本。
-// 不保存离线副本，只让页面和脚本在使用浏览器缓存前先向服务器确认有没有更新：
-// 没变化时服务器只回一个 304，不会重复下载。
+// Service Worker：只用来安装为主屏幕应用，不拦截任何请求。
+// 不要在这里监听 fetch：只要有监听，页面的每个请求都会经过这里，WebKit 会留住上传的内容，
+// 很久都不释放。写笔记时反复上传 metadata.json，内存越积越多，页面最后会被系统关掉。
+// 新版本由页面自己检查，见 index.html 的“自动更新”。
 
 // 安装时跳过等待，立即激活
 self.addEventListener('install', () => self.skipWaiting());
@@ -12,31 +13,3 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim())
   );
 });
-
-const APP_FILES = new Set(['document', 'script', 'worker', 'style', 'manifest']);
-const SLOW_NETWORK_MS = 4000;
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET' || !APP_FILES.has(request.destination)) return;
-  if (new URL(request.url).origin !== self.location.origin) return;
-  event.respondWith(latest(request));
-});
-
-async function latest(request) {
-  const network = fetch(request, { cache: 'no-cache' });
-  network.catch(() => {});
-  try {
-    return await Promise.race([
-      network,
-      new Promise((_, reject) => setTimeout(reject, SLOW_NETWORK_MS))
-    ]);
-  } catch (e) {
-    // 断网或网络太慢：浏览器缓存里还有就先用，没有再继续等网络
-    try {
-      const cached = await fetch(new Request(request.url, { mode: 'same-origin', cache: 'only-if-cached' }));
-      if (cached.ok) return cached;
-    } catch (_) {}
-    return network;
-  }
-}
