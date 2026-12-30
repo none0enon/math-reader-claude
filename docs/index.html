@@ -9503,70 +9503,110 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         })();
 
         // ==================== 触控笔悬停过滤（全应用共用） ====================
-        // 支持悬停的 Apple Pencil 离开屏幕后仍不断上报位置，Safari 有时还会漏发 pointerup。
-        // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
-        // 这里在最外层的捕获阶段丢弃全部悬停事件，任何界面都读不到；笔已抬起却没有 pointerup 时补发一个。
-        // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
-        const PEN_LIFT_MS = 30;   // 比抬笔再落笔短，又能跨过书写中偶发的零压力采样
+        // 规则只有一条：笔尖离开屏幕就断笔，任何情况下都不把两笔接在一起。
+        // 支持悬停的 Apple Pencil 离开屏幕后仍不断上报位置，快速连写时 pointerup / pointerdown 可能丢失，
+        // Safari 还会把“上一笔末尾、悬停、下一笔开头”合并进同一个 pointermove。
+        // 这里在最外层的捕获阶段逐个检查采样点：悬停点一律丢弃，并在该处补发 pointerup / pointerdown。
+        // 悬停有两种样子：走鼠标通道时 buttons 为 0、pointerId 不同；混进触摸通道时 buttons 仍为 1，只有压力为 0。
+        const PEN_FINISH_MS = 30;   // 只决定没有后续事件时多久收笔；悬停之后再落笔必定另起一笔，与它无关
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, pressed, lifted, timer }
+            // 当前这次接触：{ id, target, start, x, y, time, pressed, lifted, hoverAt, timer }
+            let contact = null;
             let relaying = false;   // 正在补发的事件不再经过过滤
 
-            const relay = (type, { target, id, x, y }, buttons, pressure) => {
+            const relay = (type, p, buttons, pressure) => {
+                const event = new win.PointerEvent(type, {
+                    bubbles: true, cancelable: true, composed: true,
+                    pointerId: contact.id, pointerType: 'pen', isPrimary: true,
+                    clientX: p.x, clientY: p.y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
+                });
+                // 沿用采样时间，后面真实事件里的采样点才不会被当成落笔前的旧点
+                Object.defineProperty(event, 'timeStamp', { value: p.time });
                 relaying = true;
                 try {
-                    (target.isConnected ? target : win.document).dispatchEvent(new win.PointerEvent(type, {
-                        bubbles: true, cancelable: true, composed: true,
-                        pointerId: id, pointerType: 'pen', isPrimary: true,
-                        clientX: x, clientY: y, button: 0, buttons, pressure
-                    }));
+                    (contact.target.isConnected ? contact.target : win.document).dispatchEvent(event);
                 } finally {
                     relaying = false;
                 }
             };
-            const keep = () => { clearTimeout(contact.timer); contact.timer = null; };
+            const track = p => {
+                contact.x = p.clientX;
+                contact.y = p.clientY;
+                contact.time = p.timeStamp;
+                if (p.pressure > 0) contact.pressed = true;
+            };
             const lift = () => {
-                keep();
+                clearTimeout(contact.timer);
+                contact.timer = null;
+                contact.hoverAt = Infinity;
                 if (contact.lifted) return;
                 contact.lifted = true;
                 relay('pointerup', contact, 0, 0);
             };
 
+            // 把一次事件的采样点按悬停处切开。broken 为假时整个事件都属于正在写的这一笔
+            const split = e => {
+                const runs = [];
+                let run = null, pressed = contact.pressed, hoverAt = contact.hoverAt, off = contact.lifted, broken = off;
+                for (const p of inkEventPoints(e, contact.start)) {
+                    // 没有压感的笔压力始终为 0，只有这一笔出现过压力，零压力才算离开屏幕
+                    if (!p.buttons || (pressed && !(p.pressure > 0))) { off = broken = true; run = null; continue; }
+                    if (p.pressure > 0) pressed = true;
+                    if (p.timeStamp > hoverAt) { off = broken = true; run = null; hoverAt = Infinity; }
+                    if (!run) runs.push(run = { fresh: off, points: [] });
+                    run.points.push(p);
+                    off = false;
+                }
+                return { runs, broken, off };
+            };
+
             const onDown = e => {
                 if (relaying || e.pointerType !== 'pen') return;
-                if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
+                if (contact) lift();   // 上一笔没有收到 pointerup
                 contact = {
-                    id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    pressed: e.pressure > 0, lifted: false, timer: null
+                    id: e.pointerId, target: e.target, start: e.timeStamp, pressed: false,
+                    lifted: false, hoverAt: Infinity, timer: null
                 };
+                track(e);
             };
             const onMove = e => {
                 if (relaying || e.pointerType !== 'pen') return;
-                // 没有压感的笔压力始终为 0，只有这一笔出现过压力，零压力才算离开屏幕
-                if (contact && contact.id === e.pointerId && e.buttons && (e.pressure > 0 || !contact.pressed)) {
-                    keep();
-                    contact.x = e.clientX;
-                    contact.y = e.clientY;
-                    contact.time = e.timeStamp;
-                    if (e.pressure > 0) contact.pressed = true;
-                    if (contact.lifted) {   // 又接触屏幕却没有 pointerdown：另起一笔，不与上一笔相连
-                        contact.lifted = false;
-                        contact.target = e.target;
-                        relay('pointerdown', contact, e.buttons, e.pressure);
+                if (!contact || contact.id !== e.pointerId) {
+                    e.stopImmediatePropagation();
+                    // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
+                    if (contact && !contact.lifted && contact.hoverAt === Infinity && e.timeStamp > contact.time
+                            && (e.clientX >= 0 || e.clientY >= 0)) {
+                        contact.hoverAt = e.timeStamp;
+                        contact.timer = setTimeout(lift, PEN_FINISH_MS);
                     }
                     return;
                 }
-                e.stopImmediatePropagation();
-                // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
-                if (contact && !contact.lifted && !contact.timer && e.timeStamp > contact.time
-                        && (e.clientX >= 0 || e.clientY >= 0)) {
-                    contact.timer = setTimeout(lift, PEN_LIFT_MS);
+                const { runs, broken, off } = split(e);
+                if (!broken) {
+                    if (e.type === 'pointermove') track(e);
+                    return;
                 }
+                e.stopImmediatePropagation();
+                if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容随后会在 pointermove 里再来一次
+                for (const { fresh, points } of runs) {
+                    if (fresh) lift();
+                    points.forEach((p, i) => {
+                        track(p);
+                        const down = fresh && i === 0;
+                        if (down) {
+                            contact.lifted = false;
+                            contact.start = p.timeStamp;
+                            contact.target = e.target;
+                        }
+                        relay(down ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
+                    });
+                }
+                if (off) lift();
             };
             const onEnd = e => {
                 if (relaying || !contact || e.pointerId !== contact.id) return;
-                keep();
+                clearTimeout(contact.timer);
                 contact = null;
             };
             const onBoundary = e => {
@@ -9589,13 +9629,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
         // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身。
-        // 触控笔的采样点里可能混有落笔前（早于 since）的悬停点或手掌的点，连进笔迹就成了连笔，先剔除
+        // 触控笔的采样点里可能混有落笔前（早于 since）的悬停点或手掌的点，先剔除
         function inkEventPoints(e, since = 0) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
             if (list && e.pointerType === 'pen') {
-                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since
-                    && (p.pressure > 0 || !(e.pressure > 0)));
+                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since);
             }
             return list && list.length ? list : [e];
         }
