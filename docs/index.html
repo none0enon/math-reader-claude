@@ -9507,20 +9507,30 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
         // 这里在最外层的捕获阶段丢弃全部悬停事件，任何界面都读不到；笔已抬起却没有 pointerup 时补发一个。
         // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
-        const PEN_LIFT_MS = 30;   // 比抬笔再落笔短，又能跨过书写中偶发的零压力采样
+        const PEN_LIFT_MS = 30;   // 鼠标通道的悬停可能比最后几个接触点先到，稍等再收笔
+        const PEN_LIGHT_RATIO = 0.15;   // 压力低于这一笔最大压力的这个比例：笔尖只是轻轻带过，算已抬笔
+
+        // 不让 Safari 手势和“随手写”截走触控笔的快速落笔、抬笔；手指不受影响
+        function keepPenTouches(canvas) {
+            ['touchstart', 'touchmove'].forEach(type => canvas.addEventListener(type, e => {
+                if (e.cancelable && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')) e.preventDefault();
+            }, { passive: false }));
+        }
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, pressed, lifted, timer }
+            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted, timer }
             let relaying = false;   // 正在补发的事件不再经过过滤
 
-            const relay = (type, { target, id, x, y }, buttons, pressure) => {
+            const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
+                const event = new win.PointerEvent(type, {
+                    bubbles: true, cancelable: true, composed: true,
+                    pointerId: id, pointerType: 'pen', isPrimary: true,
+                    clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
+                });
+                Object.defineProperty(event, 'timeStamp', { value: time });   // 沿用采样时间，后续采样点才不会被当成旧点
                 relaying = true;
                 try {
-                    (target.isConnected ? target : win.document).dispatchEvent(new win.PointerEvent(type, {
-                        bubbles: true, cancelable: true, composed: true,
-                        pointerId: id, pointerType: 'pen', isPrimary: true,
-                        clientX: x, clientY: y, button: 0, buttons, pressure
-                    }));
+                    (target.isConnected ? target : win.document).dispatchEvent(event);
                 } finally {
                     relaying = false;
                 }
@@ -9533,30 +9543,44 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 relay('pointerup', contact, 0, 0);
             };
 
+            // 没有压感的笔 peak 始终为 0；BOOX 原生回放已按笔分好，只排除零压力
+            const offScreen = (p, peak) => !p.buttons
+                || (peak > 0 && !(p.pressure > (win.BooxPenNative ? 0 : peak * PEN_LIGHT_RATIO)));
+            // 逐个采样点判断。整个事件都在写同一笔时原样放行；夹着抬笔就在抬笔处切开，逐点补发
+            const writeSamples = e => {
+                const samples = penSamples(e, contact.time);
+                let peak = contact.peak;
+                const whole = !contact.lifted && samples.every(p => {
+                    if (offScreen(p, peak)) return false;
+                    peak = Math.max(peak, p.pressure);
+                    return true;
+                });
+                if (!whole) e.stopImmediatePropagation();
+                if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
+                for (const p of samples) {
+                    if (offScreen(p, contact.peak)) { lift(); continue; }
+                    keep();
+                    const down = contact.lifted;
+                    Object.assign(contact, {
+                        x: p.clientX, y: p.clientY, time: p.timeStamp, lifted: false,
+                        peak: down ? p.pressure : Math.max(contact.peak, p.pressure)
+                    });
+                    if (down) contact.target = e.target;
+                    if (!whole) relay(down ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
+                }
+            };
+
             const onDown = e => {
                 if (relaying || e.pointerType !== 'pen') return;
                 if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    pressed: e.pressure > 0, lifted: false, timer: null
+                    peak: e.pressure, lifted: false, timer: null
                 };
             };
             const onMove = e => {
                 if (relaying || e.pointerType !== 'pen') return;
-                // 没有压感的笔压力始终为 0，只有这一笔出现过压力，零压力才算离开屏幕
-                if (contact && contact.id === e.pointerId && e.buttons && (e.pressure > 0 || !contact.pressed)) {
-                    keep();
-                    contact.x = e.clientX;
-                    contact.y = e.clientY;
-                    contact.time = e.timeStamp;
-                    if (e.pressure > 0) contact.pressed = true;
-                    if (contact.lifted) {   // 又接触屏幕却没有 pointerdown：另起一笔，不与上一笔相连
-                        contact.lifted = false;
-                        contact.target = e.target;
-                        relay('pointerdown', contact, e.buttons, e.pressure);
-                    }
-                    return;
-                }
+                if (contact && contact.id === e.pointerId) { writeSamples(e); return; }
                 e.stopImmediatePropagation();
                 // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
                 if (contact && !contact.lifted && !contact.timer && e.timeStamp > contact.time
@@ -9589,13 +9613,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
         // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身。
-        // 触控笔的采样点里可能混有落笔前（早于 since）的悬停点或手掌的点，连进笔迹就成了连笔，先剔除
-        function inkEventPoints(e, since = 0) {
+        // 触控笔剔除落笔前（早于 since）的点和手掌的点；笔画中途的抬笔由 installPenHoverGate 切开
+        function penSamples(e, since = 0) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
             if (list && e.pointerType === 'pen') {
-                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since
-                    && (p.pressure > 0 || !(e.pressure > 0)));
+                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since);
             }
             return list && list.length ? list : [e];
         }
@@ -9777,7 +9800,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return {
                 move(ev) {
                     const before = points.length;
-                    for (const { clientX: x, clientY: y } of inkEventPoints(ev, e.timeStamp)) {
+                    for (const { clientX: x, clientY: y } of penSamples(ev, e.timeStamp)) {
                         if (!isFinite(x) || !isFinite(y)) continue;
                         tip = [x, y];
                         if (smoother.push(x, y)) segmentTo(at(x, y));
@@ -9944,6 +9967,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             content.style.cssText = `position:relative;width:${DRAFT_CANVAS_SIZE}px;height:${DRAFT_CANVAS_SIZE}px;`;
             canvas.replaceWith(content);
             content.appendChild(canvas);
+            keepPenTouches(canvas);
 
             const styleOf = op => ({ color: op.color, width: op.width, composite: op.erase ? 'destination-out' : 'source-over' });
             const visibleOperations = () => operations.slice(operations.map(op => !!op.clear).lastIndexOf(true) + 1);
@@ -11791,6 +11815,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 }
             }
 
+            keepPenTouches(annoCanvas);
             annoCanvas.addEventListener('pointerdown', (e) => {
                 if (isPinching || !penMode || drawing) return;
                 // Apple Pencil mode means exactly that: mouse/touch/unknown
@@ -23755,6 +23780,7 @@ ${i18n('prompt_lecture_gen')}`;
             restoreLecturePenPrefs();
 
             // Use pointer events for Apple Pencil distinction
+            keepPenTouches(canvas);
             canvas.addEventListener('pointerdown', handleLecturePenPointerDown);
             canvas.addEventListener('pointermove', handleLecturePenPointerMove);
             canvas.addEventListener('pointerup', handleLecturePenPointerUp);
@@ -32825,7 +32851,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
 
         function exStrokeMove(e, toPoint) {
             if (exInkPen) { exInkPen.move(e); return; }
-            for (const sample of inkEventPoints(e)) {
+            for (const sample of penSamples(e)) {
                 const [x, y] = toPoint(sample);
                 if (!isFinite(x) || !isFinite(y)) continue;
                 if (exLassoMode) exLassoMove(x, y);
@@ -35524,6 +35550,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const c = document.getElementById('nbCanvas');
             if (c._nbBound) return;
             c._nbBound = true;
+            keepPenTouches(c);
             c.addEventListener('pointerdown', nbPointerDown);
             c.addEventListener('pointermove', nbPointerMove);
             c.addEventListener('pointerup', nbPointerUp);
@@ -35664,7 +35691,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             if (!d || e.pointerId !== _nbActivePointerId) return;
             e.preventDefault();
             if (d.mode === 'stroke') { d.pen.move(e); return; }
-            for (const ev of inkEventPoints(e)) {
+            for (const ev of penSamples(e)) {
                 const p = nbEventPoint(ev);
                 if (d.mode === 'erase') {
                     nbEraseAt(d.last, p);
@@ -37772,7 +37799,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
 
         function qzStrokeMove(e, toPoint) {
             if (qzInkPen) { qzInkPen.move(e); return; }
-            for (const sample of inkEventPoints(e)) {
+            for (const sample of penSamples(e)) {
                 const [x, y] = toPoint(sample);
                 if (!isFinite(x) || !isFinite(y)) continue;
                 if (qzEraseSession) qzEraseAlong(qzLastX, qzLastY, x, y);

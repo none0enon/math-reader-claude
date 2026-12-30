@@ -56,8 +56,8 @@ function setup() {
         }
     };
     const context = vm.createContext({ window, setTimeout, clearTimeout });
-    vm.runInContext(html.match(/^ +const PEN_LIFT_MS = .*$/m)[0] + '\n' + functionSource('installPenHoverGate')
-        + '\n' + functionSource('inkEventPoints') + '\ninstallPenHoverGate(window);', context);
+    vm.runInContext(html.match(/^ +const PEN_(LIFT_MS|LIGHT_RATIO) = .*$/gm).join('\n') + '\n' + functionSource('installPenHoverGate')
+        + '\n' + functionSource('penSamples') + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
         pointerId: 5, pointerType: 'pen', clientX: x, clientY: y, buttons: 1, pressure: 0.4, ...init
     }));
@@ -83,7 +83,7 @@ for (const [name, hover] of [['mouse', MOUSE_HOVER], ['touch', TOUCH_HOVER]]) {
         s.send('pointerdown', 10, 10);
         s.send('pointermove', 10, 20);
         s.send('pointermove', 20, 5, hover);
-        assert.equal(s.writing(), true);
+        assert.equal(s.writing(), false);   // 同一 pointerId 的悬停：立即断笔
         await wait(60);
         assert.equal(s.writing(), false, 'The lifted stroke must be finished without a new pointerdown');
         s.send('pointerdown', 30, 10);
@@ -112,7 +112,7 @@ test('contact that returns without a pointerdown starts a separate stroke', asyn
     s.send('pointermove', 30, 10);
     s.send('pointermove', 30, 20);
     s.send('pointerup', 30, 20, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 10], [30, 20]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 20]]]);
     assert.equal(s.writing(), false);
 });
 
@@ -128,8 +128,30 @@ test('writing is not interrupted by stray samples', async () => {
     await wait(60);
     s.send('pointermove', 10, 50);
     s.send('pointerup', 10, 50, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 40], [10, 50]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[10, 40], [10, 50]]]);
 });
+
+const WORD = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+for (const pressure of [0, 0.03]) {
+    test(`wirtinger stays separate when the pen moves on at pressure ${pressure}`, () => {
+        const s = setup();
+        WORD.forEach((line, i) => {
+            line.forEach((p, j) => s.send(i + j ? 'pointermove' : 'pointerdown', ...p));
+            s.send('pointermove', 500, 5, { pressure });
+        });
+        assert.deepEqual(s.strokes, WORD);
+    });
+    test(`wirtinger merged into one event is split at pressure ${pressure}`, () => {
+        const s = setup();
+        let timeStamp = 100;
+        const sample = ([clientX, clientY], p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++timeStamp, clientX, clientY });
+        s.send('pointerdown', ...WORD[0][0], { timeStamp });
+        const list = WORD.flatMap((line, i) => [...line.slice(i ? 0 : 1).map(p => sample(p)), sample([500, 5], pressure)]);
+        s.send('pointermove', 500, 5, { pressure, timeStamp, getCoalescedEvents: () => list });
+        assert.deepEqual(s.strokes, WORD);
+        assert.equal(s.writing(), false);
+    });
+}
 
 test('pens without pressure, fingers and mice still draw', () => {
     for (const init of [{ pressure: 0 }, { pointerType: 'touch', pressure: 0 }, { pointerType: 'mouse' }]) {
@@ -142,14 +164,14 @@ test('pens without pressure, fingers and mice still draw', () => {
 });
 
 test('coalesced samples from before contact or from another pointer are dropped', () => {
-    const { inkEventPoints } = setup().context;
+    const { penSamples } = setup().context;
     const sample = (x, init = {}) => ({ x, pointerId: 5, pressure: 0.4, timeStamp: 20, ...init });
     const event = (pressure, samples) => ({ pointerId: 5, pointerType: 'pen', pressure, getCoalescedEvents: () => samples });
-    const xs = (e, since) => Array.from(inkEventPoints(e, since), p => p.x);
+    const xs = (e, since) => Array.from(penSamples(e, since), p => p.x);
     assert.deepEqual(xs(event(0.4, [
-        sample(1, { timeStamp: 5 }), sample(2, { pressure: 0 }), sample(3, { pointerId: 8 }), sample(4), sample(5)
+        sample(1, { timeStamp: 5 }), sample(3, { pointerId: 8 }), sample(4), sample(5)
     ]), 10), [4, 5]);
     assert.deepEqual(xs(event(0, [sample(1, { pressure: 0 }), sample(2, { pressure: 0 })]), 10), [1, 2]);
     const allStale = event(0.4, [sample(1, { timeStamp: 5 })]);
-    assert.equal(inkEventPoints(allStale, 10)[0], allStale);
+    assert.equal(penSamples(allStale, 10)[0], allStale);
 });
