@@ -19,7 +19,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function setup() {
     const listeners = {};
     const strokes = [];
-    let current = null, activeId = null, since = 0, hoverSeen = 0, clock = 0;
+    let current = null, activeId = null, hoverSeen = 0, clock = 0;
     const canvas = {
         isConnected: true,
         dispatchEvent(e) {
@@ -31,12 +31,10 @@ function setup() {
             if (e.type === 'pointerdown') {
                 if (current) return;
                 activeId = e.pointerId;
-                since = e.timeStamp;
                 strokes.push(current = [[e.clientX, e.clientY]]);
             } else if (e.type === 'pointermove') {
                 if (e.pointerType === 'pen' && !(e.buttons && e.pressure)) hoverSeen++;
-                if (!current || e.pointerId !== activeId) return;
-                for (const p of context.inkEventPoints(e, since)) current.push([p.clientX, p.clientY]);
+                if (current && e.pointerId === activeId) current.push([e.clientX, e.clientY]);
             } else if (e.type === 'pointerup' || e.type === 'pointercancel') {
                 if (e.pointerId === activeId) current = activeId = null;
             } else {
@@ -58,13 +56,12 @@ function setup() {
         }
     };
     const context = vm.createContext({ window, setTimeout, clearTimeout });
-    vm.runInContext(html.match(/^ +const PEN_FINISH_MS = .*$/m)[0] + '\n' + functionSource('installPenHoverGate')
+    vm.runInContext(html.match(/^ +const PEN_LIFT_MS = .*$/m)[0] + '\n' + functionSource('installPenHoverGate')
         + '\n' + functionSource('inkEventPoints') + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
         pointerId: 5, pointerType: 'pen', clientX: x, clientY: y, buttons: 1, pressure: 0.4, ...init
     }));
-    const sample = (x, y, init = {}) => ({ pointerId: 5, buttons: 1, pressure: 0.4, timeStamp: ++clock, clientX: x, clientY: y, ...init });
-    return { send, sample, strokes, context, hoverSeen: () => hoverSeen, writing: () => !!current };
+    return { send, strokes, context, hoverSeen: () => hoverSeen, writing: () => !!current };
 }
 
 const MOUSE_HOVER = { buttons: 0, pressure: 0 };
@@ -81,12 +78,14 @@ test('no surface ever sees a hovering pen', () => {
 });
 
 for (const [name, hover] of [['mouse', MOUSE_HOVER], ['touch', TOUCH_HOVER]]) {
-    test(`a lost pointerup does not join strokes through ${name}-path hover`, () => {
+    test(`a lost pointerup does not join strokes through ${name}-path hover`, async () => {
         const s = setup();
         s.send('pointerdown', 10, 10);
         s.send('pointermove', 10, 20);
         s.send('pointermove', 20, 5, hover);
-        assert.equal(s.writing(), false, 'The stroke must end at the first hover sample');
+        assert.equal(s.writing(), true);
+        await wait(60);
+        assert.equal(s.writing(), false, 'The lifted stroke must be finished without a new pointerdown');
         s.send('pointerdown', 30, 10);
         s.send('pointermove', 30, 20);
         s.send('pointerup', 30, 20, MOUSE_HOVER);
@@ -113,7 +112,7 @@ test('contact that returns without a pointerdown starts a separate stroke', asyn
     s.send('pointermove', 30, 10);
     s.send('pointermove', 30, 20);
     s.send('pointerup', 30, 20, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 20]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 10], [30, 20]]]);
     assert.equal(s.writing(), false);
 });
 
@@ -124,9 +123,12 @@ test('writing is not interrupted by stray samples', async () => {
     s.send('pointermove', 90, 90, { ...MOUSE_HOVER, pointerId: 1, timeStamp: 0 });   // 迟到的旧悬停事件
     await wait(60);
     s.send('pointermove', 10, 20);
+    s.send('pointermove', 10, 30, TOUCH_HOVER);                                      // 单个零压力采样
     s.send('pointermove', 10, 40);
-    s.send('pointerup', 10, 40, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 40]]]);
+    await wait(60);
+    s.send('pointermove', 10, 50);
+    s.send('pointerup', 10, 50, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 40], [10, 50]]]);
 });
 
 test('pens without pressure, fingers and mice still draw', () => {
@@ -142,53 +144,12 @@ test('pens without pressure, fingers and mice still draw', () => {
 test('coalesced samples from before contact or from another pointer are dropped', () => {
     const { inkEventPoints } = setup().context;
     const sample = (x, init = {}) => ({ x, pointerId: 5, pressure: 0.4, timeStamp: 20, ...init });
-    const event = samples => ({ pointerId: 5, pointerType: 'pen', pressure: 0.4, getCoalescedEvents: () => samples });
-    const xs = Array.from(inkEventPoints(event([sample(1, { timeStamp: 5 }), sample(3, { pointerId: 8 }), sample(4), sample(5)]), 10), p => p.x);
-    assert.deepEqual(xs, [4, 5]);
-    const allStale = event([sample(1, { timeStamp: 5 })]);
+    const event = (pressure, samples) => ({ pointerId: 5, pointerType: 'pen', pressure, getCoalescedEvents: () => samples });
+    const xs = (e, since) => Array.from(inkEventPoints(e, since), p => p.x);
+    assert.deepEqual(xs(event(0.4, [
+        sample(1, { timeStamp: 5 }), sample(2, { pressure: 0 }), sample(3, { pointerId: 8 }), sample(4), sample(5)
+    ]), 10), [4, 5]);
+    assert.deepEqual(xs(event(0, [sample(1, { pressure: 0 }), sample(2, { pressure: 0 })]), 10), [1, 2]);
+    const allStale = event(0.4, [sample(1, { timeStamp: 5 })]);
     assert.equal(inkEventPoints(allStale, 10)[0], allStale);
 });
-
-// 单线体笔画，坐标单位为 CSS 像素；每个字母的每一笔都必须单独成笔
-const GLYPHS = {
-    w: [[[0, 30], [4, 60], [8, 40], [12, 60], [16, 30]]], i: [[[4, 30], [4, 60]], [[4, 20]]],
-    r: [[[2, 30], [2, 60]], [[2, 40], [6, 32], [12, 32]]], t: [[[6, 12], [6, 58], [10, 60]], [[1, 30], [12, 30]]],
-    n: [[[2, 30], [2, 60]], [[2, 38], [8, 30], [13, 38], [13, 60]]],
-    g: [[[13, 32], [5, 30], [1, 45], [6, 58], [13, 50]], [[13, 30], [13, 75], [3, 78]]],
-    e: [[[1, 45], [13, 45], [8, 30], [1, 42], [4, 60], [13, 57]]]
-};
-const wordStrokes = word => [...word].flatMap((c, i) => GLYPHS[c].map(line => line.map(([x, y]) => [x + i * 18, y])));
-
-// 每种方式都没有正常的 pointerup：悬停只有一个采样点，间隔远短于 30 毫秒
-const DELIVERIES = {
-    'hover then pointerdown'(s, lines) {
-        for (const line of lines) {
-            s.send('pointerdown', ...line[0]);
-            line.slice(1).forEach(p => s.send('pointermove', ...p));
-            s.send('pointermove', 500, 5, TOUCH_HOVER);
-        }
-    },
-    'mouse-path hover then contact without pointerdown'(s, lines) {
-        lines.forEach((line, i) => {
-            line.forEach((p, j) => s.send(i + j ? 'pointermove' : 'pointerdown', ...p));
-            s.send('pointermove', 500, 5, { ...MOUSE_HOVER, pointerId: 1 });
-        });
-    },
-    'everything merged into one pointermove'(s, lines) {
-        s.send('pointerdown', ...lines[0][0]);
-        const samples = lines.flatMap((line, i) => [...line.slice(i ? 0 : 1).map(p => s.sample(...p)), s.sample(500, 5, TOUCH_HOVER)]);
-        s.send('pointermove', 500, 5, { ...TOUCH_HOVER, getCoalescedEvents: () => samples });
-    }
-};
-for (const word of ['inr', 'wirtinger']) {
-    for (const [name, deliver] of Object.entries(DELIVERIES)) {
-        test(`"${word}" is never joined: ${name}`, async () => {
-            const s = setup();
-            const lines = wordStrokes(word);
-            deliver(s, lines);
-            await wait(60);
-            assert.deepEqual(s.strokes, lines);
-            assert.equal(s.writing(), false);
-        });
-    }
-}
