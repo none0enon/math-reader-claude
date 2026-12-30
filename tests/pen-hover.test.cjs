@@ -56,7 +56,7 @@ function setup() {
         }
     };
     const context = vm.createContext({ window, setTimeout, clearTimeout });
-    vm.runInContext(html.match(/^ +const PEN_LIFT_MS = .*$/m)[0] + '\n' + functionSource('installPenHoverGate')
+    vm.runInContext(html.match(/^ +const PEN_\w+ = .*$/gm).join('\n') + '\n' + functionSource('installPenHoverGate')
         + '\n' + functionSource('inkEventPoints') + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
         pointerId: 5, pointerType: 'pen', clientX: x, clientY: y, buttons: 1, pressure: 0.4, ...init
@@ -83,7 +83,7 @@ for (const [name, hover] of [['mouse', MOUSE_HOVER], ['touch', TOUCH_HOVER]]) {
         s.send('pointerdown', 10, 10);
         s.send('pointermove', 10, 20);
         s.send('pointermove', 20, 5, hover);
-        assert.equal(s.writing(), true);
+        assert.equal(s.writing(), false);
         await wait(60);
         assert.equal(s.writing(), false, 'The lifted stroke must be finished without a new pointerdown');
         s.send('pointerdown', 30, 10);
@@ -128,7 +128,33 @@ test('writing is not interrupted by stray samples', async () => {
     await wait(60);
     s.send('pointermove', 10, 50);
     s.send('pointerup', 10, 50, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 40], [10, 50]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[10, 40], [10, 40], [10, 50]]]);
+});
+
+test('a light drag to the next letter is not drawn', () => {
+    const s = setup();
+    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+    letters.forEach((line, i) => {
+        line.forEach(([x, y], j) => s.send(i + j ? 'pointermove' : 'pointerdown', x, y));
+        s.send('pointermove', i * 20 + 14, 20, { pressure: 0.03 });
+    });
+    // 补发的 pointerdown 与触发它的 pointermove 位置相同
+    const strokes = s.strokes.map(line => line.filter((p, i) => !i || String(p) !== String(line[i - 1])));
+    assert.deepEqual(strokes, letters);
+});
+
+test('strokes merged into one event are split where the pen lifted', () => {
+    for (const pressure of [0, 0.02]) {
+        const s = setup();
+        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+        let time = 100;
+        const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
+        s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
+        const samples = letters.flatMap((line, i) => [...line.slice(i ? 0 : 1).map(p => sample(...p)), sample(500, 5, pressure)]);
+        s.send('pointermove', 500, 5, { pressure, timeStamp: time, getCoalescedEvents: () => samples });
+        assert.deepEqual(s.strokes, letters);
+        assert.equal(s.writing(), false);
+    }
 });
 
 test('pens without pressure, fingers and mice still draw', () => {
