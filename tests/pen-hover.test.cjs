@@ -51,7 +51,7 @@ function setup() {
     const window = {
         PointerEvent, document: canvas,
         addEventListener(type, listener, capture) {
-            assert.equal(capture, true, 'The gate must run in the capture phase');
+            assert.equal(capture.capture ?? capture, true, 'The gate must run in the capture phase');
             (listeners[type] ||= []).push(listener);
         }
     };
@@ -133,7 +133,7 @@ test('writing is not interrupted by stray samples', async () => {
 
 test('a light drag to the next letter is not drawn', () => {
     const s = setup();
-    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 18], [i * 20 + 4, 10]]);
+    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 14], [i * 20 + 2, 11]]);
     letters.forEach((line, i) => {
         line.forEach(([x, y], j) => s.send(i + j ? 'pointermove' : 'pointerdown', x, y));
         s.send('pointermove', i * 20 + 14, 20, { pressure: 0.03 });
@@ -146,7 +146,7 @@ test('a light drag to the next letter is not drawn', () => {
 test('strokes merged into one event are split where the pen lifted', () => {
     for (const pressure of [0, 0.02]) {
         const s = setup();
-        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 18], [i * 20 + 4, 10]]);
+        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 14], [i * 20 + 2, 11]]);
         let time = 100;
         const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
         s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
