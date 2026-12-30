@@ -29,10 +29,10 @@ function setup() {
             if (e.type === 'pointerdown') {
                 if (current) return;
                 activeId = e.pointerId;
-                strokes.push(current = [[e.clientX, e.clientY]]);
+                strokes.push(current = [[e.clientX * 2, e.clientY * 2]]);
             } else if (e.type === 'pointermove') {
                 if (e.pointerType === 'pen' && !(e.buttons && e.pressure)) hoverSeen++;
-                if (current && e.pointerId === activeId) current.push([e.clientX, e.clientY]);
+                if (current && e.pointerId === activeId) current.push([e.clientX * 2, e.clientY * 2]);
             } else if (e.type === 'pointerup' || e.type === 'pointercancel') {
                 if (e.pointerId === activeId) current = activeId = null;
             } else {
@@ -57,7 +57,7 @@ function setup() {
     vm.runInContext(html.match(/^ +const PEN_\w+ = .*$/gm).join('\n') + '\n' + functionSource('installPenHoverGate')
         + '\n' + functionSource('inkEventPoints') + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
-        pointerId: 5, pointerType: 'pen', clientX: x, clientY: y, buttons: 1, pressure: 0.4, ...init
+        pointerId: 5, pointerType: 'pen', clientX: x / 2, clientY: y / 2, buttons: 1, pressure: 0.4, ...init
     }));
     return { send, strokes, context, hoverSeen: () => hoverSeen, writing: () => !!current };
 }
@@ -145,7 +145,7 @@ test('strokes merged into one event are split where the pen lifted', () => {
         const s = setup();
         const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 14], [i * 20 + 2, 11]]);
         let time = 100;
-        const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
+        const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x / 2, clientY: y / 2 });
         s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
         const samples = letters.flatMap((line, i) => [...line.slice(i ? 0 : 1).map(p => sample(...p)), sample(500, 5, pressure)]);
         s.send('pointermove', 500, 5, { pressure, timeStamp: time, getCoalescedEvents: () => samples });

@@ -9503,7 +9503,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         })();
 
         const PEN_WEAK_RATIO = 0.5;
-        const PEN_MAX_GAP_PX = 5, PEN_MAX_SPARSE_GAP_PX = 10;
+        const PEN_MAX_GAP_PX = 5;
 
         function inkBlockPenGestures(canvas) {
             ['touchstart', 'touchmove', 'touchend'].forEach(type => canvas.addEventListener(type, e => {
@@ -9540,11 +9540,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
                 list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
-                const gap = list.length > 1 ? PEN_MAX_GAP_PX : PEN_MAX_SPARSE_GAP_PX;
                 let { x, y, peak, lifted } = contact;
                 return (list.length ? list : [e]).map(p => {
                     if (offScreen(p, peak)) { lifted = true; return { p, off: true }; }
-                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > gap;
+                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > PEN_MAX_GAP_PX;
                     if (fresh) peak = 0;
                     peak = Math.max(peak, p.pressure);
                     x = p.clientX; y = p.clientY; lifted = false;
@@ -32885,9 +32884,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         // 低延迟事件绑定：
         // - pointerrawupdate（若支持）以输入原始频率立即落墨，不等渲染帧对齐
         // - pointermove 兜底：rawupdate 未生效时照常绘制，保证任何设备都能书写
-        // - getCoalescedEvents 补全两次事件间的全部采样点，快写不断线
         // - rect 按笔画缓存，避免每个移动事件强制同步布局
-        // - setPointerCapture + 单指针跟踪：出边界不断笔，并忽略书写中的第二触点
         function setupLowLatencyExCanvas(canvas) {
             if (canvas._exLowLatCleanup) { canvas._exLowLatCleanup(); canvas._exLowLatCleanup = null; }
             let activeId = null;
