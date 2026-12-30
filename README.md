@@ -170,7 +170,7 @@ AI 识题完成前不要关闭任务页面。照片应尽量正对、无阴影�
 
 ### 9. 设置、备份与同步
 
-常用设置包括：用户/AI 名称和头像、通知、照片保留天数、习题时间、Apple Pencil 模式、墨水屏模式、书写延迟优化、主题/背景、中文/English/Français。
+常用设置包括：用户/AI 名称和头像、通知、照片保留天数、习题时间、Apple Pencil 模式、Apple Pencil 型号（自动检测 / 1 代 / Pro）、墨水屏模式、书写延迟优化、主题/背景、中文/English/Français。
 
 #### 完整 ZIP 备份
 
@@ -356,7 +356,7 @@ Keep pages open until AI extraction finishes. Use clear, complete, upright photo
 
 ### 9. Settings, backup, and sync
 
-Settings include user/AI profiles, notifications, photo retention, exercise time, Apple Pencil mode, E-Ink mode, writing-latency optimization, themes/backgrounds, and Chinese/English/French UI languages.
+Settings include user/AI profiles, notifications, photo retention, exercise time, Apple Pencil mode, Apple Pencil model (auto-detect / 1st gen / Pro), E-Ink mode, writing-latency optimization, themes/backgrounds, and Chinese/English/French UI languages.
 
 **Full ZIP backup** includes metadata, source documents, annotations, lectures, classroom material/recordings, exercise writing, notebooks, and local settings. It is written to disk record by record in a separate worker, so large libraries do not exhaust memory. On iPad and iPhone, choose **Save to Files** or **Download** when packing finishes. Import replaces the current local books, notes, classes, exercises, lectures, and notebooks. The whole ZIP is verified first; an incomplete or damaged file is rejected before any local data changes. A ZIP may contain credentials, private documents, chats, and recordings; never post it publicly. **Clear All Data** is irreversible.
 
@@ -419,7 +419,7 @@ For unresolved problems, open an [Issue](https://github.com/none0enon/math-reade
 
 Gemini / Vertex 附件回归测试：`node --test tests/gemini-attachments.test.cjs`（Node.js 22+）。测试覆盖 20 MiB PDF 和音频、流式返回、AI Studio 上传兼容、超限错误及独立请求并发。设置 `MATH_READER_GEMINI_API_KEY` 后还可运行测试文件中可选的真实 Vertex 大 PDF 测试；该测试仅发送本地生成的合成 PDF。
 
-触控笔悬停回归测试：`node --test tests/pen-hover.test.cjs`。应用不读取触控笔的悬停位置，悬停轨迹不会连进笔迹；抬笔事件丢失时也会自动收笔。
+触控笔悬停回归测试：`node --test tests/pen-hover.test.cjs`。按 Pro 处理时，应用不读取触控笔的悬停位置，悬停轨迹不会连进笔迹；抬笔事件丢失时也会自动收笔。按 1 代处理时，触控笔事件原样交给各书写界面，与 #18 之前相同，快写、轻写不会断笔。“自动检测”在本机见过触控笔悬停后按 Pro 处理，否则按 1 代处理。
 
 GitHub Actions 在同仓库 PR 和 `main` 更新后自动构建。默认分支的 `Sign APK` workflow 下载构建产物、核对包名和版本，并使用长期 CI 密钥签名。可在 **Actions → Sign APK → Artifacts** 获取 `math-reader-boox-1.0.2-ci.*`。
 
