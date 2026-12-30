@@ -6,7 +6,6 @@ const { test } = require('node:test');
 
 const html = fs.readFileSync(path.resolve(__dirname, '../app/src/main/assets/www/index.html'), 'utf8');
 
-// Load the production functions without booting the app.
 function functionSource(name) {
     const start = html.search(new RegExp('^        function ' + name + '\\(', 'm'));
     assert.notEqual(start, -1, 'Missing production function: ' + name);
@@ -15,7 +14,6 @@ function functionSource(name) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同；事件先经过 window 捕获阶段
 function setup() {
     const listeners = {};
     const strokes = [];
@@ -51,7 +49,7 @@ function setup() {
     const window = {
         PointerEvent, document: canvas,
         addEventListener(type, listener, capture) {
-            assert.equal(capture, true, 'The gate must run in the capture phase');
+            assert.equal(capture.capture ?? capture, true, 'The gate must run in the capture phase');
             (listeners[type] ||= []).push(listener);
         }
     };
@@ -119,11 +117,11 @@ test('contact that returns without a pointerdown starts a separate stroke', asyn
 test('writing is not interrupted by stray samples', async () => {
     const s = setup();
     s.send('pointerdown', 10, 10);
-    s.send('pointermove', -1, -1, { ...MOUSE_HOVER, pointerId: 1 });                 // 悬停结束的收尾事件
-    s.send('pointermove', 90, 90, { ...MOUSE_HOVER, pointerId: 1, timeStamp: 0 });   // 迟到的旧悬停事件
+    s.send('pointermove', -1, -1, { ...MOUSE_HOVER, pointerId: 1 });
+    s.send('pointermove', 90, 90, { ...MOUSE_HOVER, pointerId: 1, timeStamp: 0 });
     await wait(60);
     s.send('pointermove', 10, 20);
-    s.send('pointermove', 10, 30, TOUCH_HOVER);                                      // 单个零压力采样
+    s.send('pointermove', 10, 30, TOUCH_HOVER);
     s.send('pointermove', 10, 40);
     await wait(60);
     s.send('pointermove', 10, 50);
@@ -133,12 +131,11 @@ test('writing is not interrupted by stray samples', async () => {
 
 test('a light drag to the next letter is not drawn', () => {
     const s = setup();
-    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 14], [i * 20 + 2, 11]]);
     letters.forEach((line, i) => {
         line.forEach(([x, y], j) => s.send(i + j ? 'pointermove' : 'pointerdown', x, y));
         s.send('pointermove', i * 20 + 14, 20, { pressure: 0.03 });
     });
-    // 补发的 pointerdown 与触发它的 pointermove 位置相同
     const strokes = s.strokes.map(line => line.filter((p, i) => !i || String(p) !== String(line[i - 1])));
     assert.deepEqual(strokes, letters);
 });
@@ -146,7 +143,7 @@ test('a light drag to the next letter is not drawn', () => {
 test('strokes merged into one event are split where the pen lifted', () => {
     for (const pressure of [0, 0.02]) {
         const s = setup();
-        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 14], [i * 20 + 2, 11]]);
         let time = 100;
         const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
         s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
@@ -189,4 +186,14 @@ test('a sudden jump between samples is never bridged', () => {
     s.send('pointermove', 40, 14);
     s.send('pointerup', 40, 14, MOUSE_HOVER);
     assert.deepEqual(s.strokes, [[[10, 10], [10, 14], [10, 18]], [[40, 10], [40, 14]]]);
+});
+
+test('fast writing does not widen the gap that may be joined', () => {
+    const s = setup();
+    s.send('pointerdown', 10, 10);
+    s.send('pointermove', 10, 20);
+    s.send('pointermove', 10, 30);
+    s.send('pointermove', 10, 12);
+    s.send('pointerup', 10, 12, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 30]], [[10, 12]]]);
 });
