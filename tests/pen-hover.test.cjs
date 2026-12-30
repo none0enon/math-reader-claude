@@ -112,7 +112,7 @@ test('contact that returns without a pointerdown starts a separate stroke', asyn
     s.send('pointermove', 30, 10);
     s.send('pointermove', 30, 20);
     s.send('pointerup', 30, 20, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 10], [30, 20]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[30, 10], [30, 20]]]);
     assert.equal(s.writing(), false);
 });
 
@@ -128,7 +128,7 @@ test('writing is not interrupted by stray samples', async () => {
     await wait(60);
     s.send('pointermove', 10, 50);
     s.send('pointerup', 10, 50, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[10, 40], [10, 40], [10, 50]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]], [[10, 40], [10, 50]]]);
 });
 
 test('a light drag to the next letter is not drawn', () => {
@@ -178,4 +178,15 @@ test('coalesced samples from before contact or from another pointer are dropped'
     assert.deepEqual(xs(event(0, [sample(1, { pressure: 0 }), sample(2, { pressure: 0 })]), 10), [1, 2]);
     const allStale = event(0.4, [sample(1, { timeStamp: 5 })]);
     assert.equal(inkEventPoints(allStale, 10)[0], allStale);
+});
+
+test('a sudden jump between samples is never bridged', () => {
+    const s = setup();
+    s.send('pointerdown', 10, 10);
+    s.send('pointermove', 10, 14);
+    s.send('pointermove', 10, 18);
+    s.send('pointermove', 40, 10);
+    s.send('pointermove', 40, 14);
+    s.send('pointerup', 40, 14, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 14], [10, 18]], [[40, 10], [40, 14]]]);
 });
