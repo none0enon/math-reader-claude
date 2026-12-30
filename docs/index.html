@@ -9534,14 +9534,17 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 });
             };
 
-            const relay = (type, { target, id, x, y }, buttons, pressure) => {
+            const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
+                const event = new win.PointerEvent(type, {
+                    bubbles: true, cancelable: true, composed: true,
+                    pointerId: id, pointerType: 'pen', isPrimary: true,
+                    clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
+                });
+                // 沿用采样时间，否则后面真实事件里的采样点会被当成落笔前的旧点丢掉
+                Object.defineProperty(event, 'timeStamp', { value: time });
                 relaying = true;
                 try {
-                    (target.isConnected ? target : win.document).dispatchEvent(new win.PointerEvent(type, {
-                        bubbles: true, cancelable: true, composed: true,
-                        pointerId: id, pointerType: 'pen', isPrimary: true,
-                        clientX: x, clientY: y, button: 0, buttons, pressure
-                    }));
+                    (target.isConnected ? target : win.document).dispatchEvent(event);
                 } finally {
                     relaying = false;
                 }
@@ -9552,6 +9555,30 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (contact.lifted) return;
                 contact.lifted = true;
                 relay('pointerup', contact, 0, 0);
+            };
+
+            const isWeak = p => p.pressure < Math.min(PEN_WEAK_MAX, contact.peak * PEN_WEAK_RATIO)
+                || (contact.pressed && !(p.pressure > 0));
+            // Safari 会把“上一笔末尾、抬笔、下一笔开头”合并进同一个事件：在抬笔处切开，逐点补发
+            const splitMerged = e => {
+                let list = [];
+                try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
+                list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
+                if (list.length < 2 || !list.some(isWeak)) return false;
+                e.stopImmediatePropagation();
+                if (e.type !== 'pointermove') return true;   // pointerrawupdate 的内容会在 pointermove 里再来一次
+                for (const p of list) {
+                    if (isWeak(p)) { lift(); continue; }
+                    contact.x = p.clientX;
+                    contact.y = p.clientY;
+                    contact.time = p.timeStamp;
+                    contact.idle = 0;
+                    contact.peak = contact.lifted ? p.pressure : Math.max(contact.peak, p.pressure);
+                    if (contact.lifted) contact.target = e.target;
+                    relay(contact.lifted ? 'pointerdown' : 'pointermove', contact, 1, p.pressure);
+                    contact.lifted = false;
+                }
+                return true;
             };
 
             const onDown = e => {
@@ -9566,6 +9593,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const onMove = e => {
                 if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
                 const own = contact && contact.id === e.pointerId;
+                if (own && e.buttons && splitMerged(e)) return;
                 const weak = own && e.pressure < Math.min(PEN_WEAK_MAX, contact.peak * PEN_WEAK_RATIO);
                 // 没有压感的笔压力始终为 0，只有这一笔出现过压力，零压力才算离开屏幕
                 if (own && e.buttons && !weak && (e.pressure > 0 || !contact.pressed)) {

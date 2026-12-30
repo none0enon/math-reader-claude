@@ -143,6 +143,20 @@ test('a light drag to the next letter is not drawn', () => {
     assert.deepEqual(strokes, letters);
 });
 
+test('strokes merged into one event are split where the pen lifted', () => {
+    for (const pressure of [0, 0.02]) {
+        const s = setup();
+        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+        let time = 100;
+        const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
+        s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
+        const samples = letters.flatMap((line, i) => [...line.slice(i ? 0 : 1).map(p => sample(...p)), sample(500, 5, pressure)]);
+        s.send('pointermove', 500, 5, { pressure, timeStamp: time, getCoalescedEvents: () => samples });
+        assert.deepEqual(s.strokes, letters);
+        assert.equal(s.writing(), false);
+    }
+});
+
 test('pens without pressure, fingers and mice still draw', () => {
     for (const init of [{ pressure: 0 }, { pointerType: 'touch', pressure: 0 }, { pointerType: 'mouse' }]) {
         const s = setup();
