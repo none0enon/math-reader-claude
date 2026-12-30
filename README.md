@@ -419,6 +419,8 @@ For unresolved problems, open an [Issue](https://github.com/none0enon/math-reade
 
 Gemini / Vertex 附件回归测试：`node --test tests/gemini-attachments.test.cjs`（Node.js 22+）。测试覆盖 20 MiB PDF 和音频、流式返回、AI Studio 上传兼容、超限错误及独立请求并发。设置 `MATH_READER_GEMINI_API_KEY` 后还可运行测试文件中可选的真实 Vertex 大 PDF 测试；该测试仅发送本地生成的合成 PDF。
 
+触控笔悬停回归测试：`node --test tests/pen-hover.test.cjs`。应用不读取触控笔的悬停位置，悬停轨迹不会连进笔迹；抬笔事件丢失时也会自动收笔。
+
 GitHub Actions 在同仓库 PR 和 `main` 更新后自动构建。默认分支的 `Sign APK` workflow 下载构建产物、核对包名和版本，并使用长期 CI 密钥签名。可在 **Actions → Sign APK → Artifacts** 获取 `math-reader-boox-1.0.2-ci.*`。
 
 `versionCode` 随 `Build APK` workflow run 自动递增，版本号基数保存在仓库变量 `APK_VERSION_CODE_BASE`。不要降低该变量；重建 workflow 导致 run number 重新计数时，应先提高基数。
