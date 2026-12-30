@@ -6,7 +6,6 @@ const { test } = require('node:test');
 
 const html = fs.readFileSync(path.resolve(__dirname, '../app/src/main/assets/www/index.html'), 'utf8');
 
-// Load the production functions without booting the app.
 function functionSource(name) {
     const start = html.search(new RegExp('^        function ' + name + '\\(', 'm'));
     assert.notEqual(start, -1, 'Missing production function: ' + name);
@@ -15,7 +14,6 @@ function functionSource(name) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同；事件先经过 window 捕获阶段
 function setup() {
     const listeners = {};
     const strokes = [];
@@ -119,11 +117,11 @@ test('contact that returns without a pointerdown starts a separate stroke', asyn
 test('writing is not interrupted by stray samples', async () => {
     const s = setup();
     s.send('pointerdown', 10, 10);
-    s.send('pointermove', -1, -1, { ...MOUSE_HOVER, pointerId: 1 });                 // 悬停结束的收尾事件
-    s.send('pointermove', 90, 90, { ...MOUSE_HOVER, pointerId: 1, timeStamp: 0 });   // 迟到的旧悬停事件
+    s.send('pointermove', -1, -1, { ...MOUSE_HOVER, pointerId: 1 });
+    s.send('pointermove', 90, 90, { ...MOUSE_HOVER, pointerId: 1, timeStamp: 0 });
     await wait(60);
     s.send('pointermove', 10, 20);
-    s.send('pointermove', 10, 30, TOUCH_HOVER);                                      // 单个零压力采样
+    s.send('pointermove', 10, 30, TOUCH_HOVER);
     s.send('pointermove', 10, 40);
     await wait(60);
     s.send('pointermove', 10, 50);
@@ -138,7 +136,6 @@ test('a light drag to the next letter is not drawn', () => {
         line.forEach(([x, y], j) => s.send(i + j ? 'pointermove' : 'pointerdown', x, y));
         s.send('pointermove', i * 20 + 14, 20, { pressure: 0.03 });
     });
-    // 补发的 pointerdown 与触发它的 pointermove 位置相同
     const strokes = s.strokes.map(line => line.filter((p, i) => !i || String(p) !== String(line[i - 1])));
     assert.deepEqual(strokes, letters);
 });

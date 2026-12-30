@@ -9502,17 +9502,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
-        // ==================== 触控笔悬停过滤（全应用共用） ====================
-        // 支持悬停的 Apple Pencil 离开屏幕后仍不断上报位置，Safari 有时还会漏发 pointerup。
-        // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
-        // 这里在最外层的捕获阶段丢弃全部悬停事件，任何界面都读不到；笔已抬起却没有 pointerup 时补发一个。
-        // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
-        // 只连确定连续接触屏幕的点，拿不准就断开；不按时间判断。
-        const PEN_WEAK_RATIO = 0.5;   // 压力不到这一笔峰值的这个比例：笔尖已离开或只是带过，不落墨
-        // 两点相距超过这个距离一律不连，与书写速度无关。有完整采样点时用小的，只有单个点时用大的
+        const PEN_WEAK_RATIO = 0.5;
         const PEN_MAX_GAP_PX = 5, PEN_MAX_SPARSE_GAP_PX = 10;
 
-        // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
         function inkBlockPenGestures(canvas) {
             ['touchstart', 'touchmove', 'touchend'].forEach(type => canvas.addEventListener(type, e => {
                 if (e.cancelable && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')) e.preventDefault();
@@ -9520,8 +9512,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted }
-            let relaying = false;   // 正在补发的事件不再经过过滤
+            let contact = null;
+            let relaying = false;
 
             const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
                 const event = new win.PointerEvent(type, {
@@ -9529,7 +9521,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     pointerId: id, pointerType: 'pen', isPrimary: true,
                     clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
                 });
-                // 沿用采样时间，否则后面真实事件里的采样点会被当成落笔前的旧点丢掉
                 Object.defineProperty(event, 'timeStamp', { value: time });
                 relaying = true;
                 try {
@@ -9544,9 +9535,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 relay('pointerup', contact, 0, 0);
             };
 
-            // 没有压感的笔 peak 始终为 0
             const offScreen = (p, peak) => !p.buttons || (peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO));
-            // 逐个采样点决定：离开屏幕、另起一笔，还是接着写
             const classify = e => {
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
@@ -9565,7 +9554,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
             const onDown = e => {
                 if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
-                if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
+                if (contact) lift();
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
                     start: e.timeStamp, peak: e.pressure, lifted: false
@@ -9575,14 +9564,13 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
                 if (!contact || contact.id !== e.pointerId) {
                     e.stopImmediatePropagation();
-                    // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
                     if (contact && e.timeStamp > contact.time && (e.clientX >= 0 || e.clientY >= 0)) lift();
                     return;
                 }
                 const items = classify(e);
                 const whole = items.every(item => !item.off && !item.fresh);
                 if (!whole) e.stopImmediatePropagation();
-                if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
+                if (e.type !== 'pointermove') return;
                 for (const { p, off, fresh, state } of items) {
                     if (off) { lift(); continue; }
                     if (fresh) { lift(); contact.target = e.target; }
@@ -9598,7 +9586,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!relaying && e.pointerType === 'pen' && !contact) e.stopImmediatePropagation();
             };
 
-            // 触摸事件单独报告的落笔、抬笔：不看距离，一律断开
             const onPenTouch = e => {
                 if (contact && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')
                         && (e.type !== 'touchstart' || e.timeStamp > contact.start)) lift();
@@ -9620,8 +9607,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 3. 画布像素少于屏幕像素，或整页太大只能降分辨率 → inkFitWindow 只为可见区域分配画布
         const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
-        // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身。
-        // 触控笔的采样点里可能混有落笔前（早于 since）的悬停点或手掌的点，连进笔迹就成了连笔，先剔除
         function inkEventPoints(e, since = 0) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
