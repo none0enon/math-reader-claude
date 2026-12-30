@@ -15,8 +15,9 @@ function functionSource(name) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同；事件先经过 window 捕获阶段
-function setup() {
+// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同；事件先经过 window 捕获阶段。
+// model / stored：设置里选的 Apple Pencil 型号，以及本机是否已记下见过悬停
+function setup({ model = 'pro', stored = false } = {}) {
     const listeners = {};
     const strokes = [];
     let current = null, activeId = null, hoverSeen = 0, clock = 0;
@@ -55,13 +56,18 @@ function setup() {
             (listeners[type] ||= []).push(listener);
         }
     };
-    const context = vm.createContext({ window, setTimeout, clearTimeout });
-    vm.runInContext(html.match(/^ +const PEN_\w+ = .*$/gm).join('\n') + '\n' + functionSource('installPenHoverGate')
-        + '\n' + functionSource('inkEventPoints') + '\ninstallPenHoverGate(window);', context);
+    const saved = {};
+    const localStorage = { setItem(key, value) { saved[key] = String(value); } };
+    const context = vm.createContext({ window, setTimeout, clearTimeout, localStorage, updatePencilModelUI() {} });
+    vm.runInContext(html.match(/^ +const PEN_\w+ = .*$/gm).join('\n')
+        + `\nlet pencilModel = '${model}', pencilHoverSeen = ${stored};\n`
+        + ['pencilFiltersHover', 'notePencilHover', 'inkBlockPenGestures', 'installPenHoverGate', 'inkEventPoints']
+            .map(functionSource).join('\n')
+        + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
         pointerId: 5, pointerType: 'pen', clientX: x, clientY: y, buttons: 1, pressure: 0.4, ...init
     }));
-    return { send, strokes, context, hoverSeen: () => hoverSeen, writing: () => !!current };
+    return { send, strokes, context, saved, hoverSeen: () => hoverSeen, writing: () => !!current };
 }
 
 const MOUSE_HOVER = { buttons: 0, pressure: 0 };
@@ -199,4 +205,85 @@ test('fast writing does not widen the gap that may be joined', () => {
     s.send('pointermove', 10, 12);
     s.send('pointerup', 10, 12, MOUSE_HOVER);
     assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 30]], [[10, 12]]]);
+});
+
+// ==================== Apple Pencil 型号 ====================
+// 一笔里间距超过 10 像素、压力跌到峰值 25% 以下：按 Pro 处理会断开，按 1 代处理照常连成一笔
+function writeFastAndLight(s) {
+    s.send('pointerdown', 10, 10);
+    s.send('pointermove', 10, 40);                        // 快写：两个采样点相距 30 像素
+    s.send('pointermove', 10, 44, { pressure: 0.05 });    // 轻写：压力只有峰值的八分之一
+    s.send('pointermove', 10, 48);
+    s.send('pointerup', 10, 48, MOUSE_HOVER);
+}
+
+test('1st-gen handling leaves every pen event as it was before the hover filter', async () => {
+    const s = setup({ model: 'gen1' });
+    writeFastAndLight(s);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 40], [10, 44], [10, 48]]]);
+    s.send('pointerover', 0, 0, MOUSE_HOVER);
+    assert.equal(s.hoverSeen(), 1, 'Boundary events reach the canvas, as they did before');
+    await wait(60);
+    assert.equal(s.writing(), false);
+});
+
+test('Pro handling splits the same stroke', () => {
+    const s = setup({ model: 'pro' });
+    writeFastAndLight(s);
+    assert.deepEqual(s.strokes, [[[10, 10]], [[10, 40]], [[10, 48]]]);
+});
+
+test('1st-gen handling keeps every coalesced sample', () => {
+    const { inkEventPoints } = setup({ model: 'gen1' }).context;
+    const samples = [{ x: 1, pointerId: 5, pressure: 0.4, timeStamp: 5 }, { x: 2, pointerId: 5, pressure: 0, timeStamp: 20 },
+        { x: 3, pointerId: 8, pressure: 0.4, timeStamp: 20 }];
+    const e = { pointerId: 5, pointerType: 'pen', pressure: 0.4, getCoalescedEvents: () => samples };
+    assert.deepEqual(Array.from(inkEventPoints(e, 10), p => p.x), [1, 2, 3]);
+});
+
+test('Safari pen gestures are blocked only with Pro handling', () => {
+    for (const [model, blocked] of [['gen1', false], ['pro', true], ['auto', false]]) {
+        const { context } = setup({ model });
+        const handlers = [];
+        context.inkBlockPenGestures({ addEventListener: (type, handler) => handlers.push(handler) });
+        let prevented = 0;
+        for (const handler of handlers) {
+            handler({ cancelable: true, changedTouches: [{ touchType: 'stylus' }], preventDefault: () => prevented++ });
+        }
+        assert.equal(prevented > 0, blocked, model);
+    }
+});
+
+test('auto-detect handles a pen as 1st gen until it hovers, then as Pro, and remembers it', () => {
+    const s = setup({ model: 'auto' });
+    writeFastAndLight(s);
+    assert.equal(s.strokes.length, 1, 'Before any hover, the pen is handled as 1st gen');
+    assert.equal(s.context.pencilFiltersHover(), false);
+
+    s.send('pointermove', 50, 50, MOUSE_HOVER);   // 笔靠近屏幕时的悬停
+    assert.equal(s.context.pencilFiltersHover(), true);
+    assert.equal(s.saved.applePencilHoverSeen, 'true');
+    assert.equal(s.hoverSeen(), 0, 'The hover that gave the pen away is filtered too');
+
+    writeFastAndLight(s);
+    assert.deepEqual(s.strokes.slice(1), [[[10, 10]], [[10, 40]], [[10, 48]]]);
+});
+
+test('a hover remembered on this device means Pro handling from the first stroke', () => {
+    const s = setup({ model: 'auto', stored: true });
+    writeFastAndLight(s);
+    assert.equal(s.strokes.length, 3);
+});
+
+test('only a pen moving without touching the screen counts as hover', () => {
+    const s = setup({ model: 'auto' });
+    s.send('pointerdown', 10, 10);
+    s.send('pointermove', 10, 20, TOUCH_HOVER);                  // 接触中压力为 0 的采样
+    s.send('pointerup', 10, 20, MOUSE_HOVER);
+    for (const type of ['pointerover', 'pointerenter', 'pointerout', 'pointerleave']) s.send(type, 10, 20, MOUSE_HOVER);
+    s.send('pointermove', 10, 20, { pointerType: 'mouse', ...MOUSE_HOVER });
+    s.send('pointermove', 10, 20, { pointerType: 'touch', ...MOUSE_HOVER });
+    s.send('pointermove', 10, 20, { booxReplay: true, ...MOUSE_HOVER });
+    assert.equal(s.context.pencilFiltersHover(), false);
+    assert.deepEqual(s.saved, {});
 });

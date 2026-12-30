@@ -5728,6 +5728,25 @@
             <div class="setting-item">
                 <div class="setting-item-left">
                     <div class="setting-item-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><line x1="14" y1="6" x2="18" y2="10"/></svg>
+                    </div>
+                    <div>
+                        <div class="setting-item-label" data-i18n="pencil_model">Apple Pencil 型号</div>
+                        <div class="setting-item-desc" id="pencilModelDesc" data-i18n="pencil_model_desc_auto_gen1">自动：未检测到悬停，按 1 代处理</div>
+                    </div>
+                </div>
+                <div class="setting-item-right">
+                    <select id="pencilModelSelect" onchange="setPencilModel(this.value)" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border-color);background:var(--bg-secondary);color:var(--text-primary);font-size:13px;">
+                        <option value="auto" data-i18n="pencil_model_auto">自动检测</option>
+                        <option value="gen1" data-i18n="pencil_model_gen1">1 代</option>
+                        <option value="pro" data-i18n="pencil_model_pro">Pro</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="setting-item">
+                <div class="setting-item-left">
+                    <div class="setting-item-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                     </div>
                     <div>
@@ -6897,6 +6916,9 @@
                 settings_title:'设置',user_settings:'用户设置',api_setting:'API Setting',api_setting_desc:'配置 AI 和同步服务',
                 notification:'通知推送',notification_desc:'Web Push Notification',photo_retention:'照片储存天数',photo_retention_desc:'0 = 永不删除',exercise_time:'习题时间',exercise_time_desc:'每题作答时间（1-120分钟）',exercise_time_unit:'分钟',
                 apple_pencil:'Apple Pencil 模式',apple_pencil_desc:'仅 Pencil 书写，手指仅翻页缩放',
+                pencil_model:'Apple Pencil 型号',pencil_model_auto:'自动检测',pencil_model_gen1:'1 代',pencil_model_pro:'Pro',
+                pencil_model_desc_auto_gen1:'自动：未检测到悬停，按 1 代处理',pencil_model_desc_auto_pro:'自动：检测到悬停，按 Pro 处理',
+                pencil_model_desc_gen1:'不过滤悬停，快写、轻写不会断笔',pencil_model_desc_pro:'过滤悬停，相邻笔画不会连在一起',
                 eink_mode:'墨水屏模式',eink_mode_desc:'点击屏幕翻页，适合墨水屏设备',
                 toast_eink_on:'墨水屏模式已开启',toast_eink_off:'墨水屏模式已关闭',
                 optimize_writing_latency:'优化书写延迟',optimize_writing_latency_desc:'习题页手写直渲染，降低墨水屏书写延迟',
@@ -7099,6 +7121,9 @@
                 settings_title:'Settings',user_settings:'User Settings',api_setting:'API Setting',api_setting_desc:'Configure AI & sync services',
                 notification:'Push Notifications',notification_desc:'Web Push Notification',photo_retention:'Photo Retention Days',photo_retention_desc:'0 = Never delete',exercise_time:'Exercise Time',exercise_time_desc:'Time per question (1-120 min)',exercise_time_unit:'min',
                 apple_pencil:'Apple Pencil Mode',apple_pencil_desc:'Only Pencil writes; finger scrolls/zooms',
+                pencil_model:'Apple Pencil Model',pencil_model_auto:'Auto-detect',pencil_model_gen1:'1st gen',pencil_model_pro:'Pro',
+                pencil_model_desc_auto_gen1:'Auto: no hover detected, handled as 1st gen',pencil_model_desc_auto_pro:'Auto: hover detected, handled as Pro',
+                pencil_model_desc_gen1:'No hover filtering; fast or light strokes stay whole',pencil_model_desc_pro:'Filters hover so neighboring strokes never join',
                 eink_mode:'E-Ink Mode',eink_mode_desc:'Tap screen to turn pages, for e-ink devices',
                 toast_eink_on:'E-Ink mode enabled',toast_eink_off:'E-Ink mode disabled',
                 optimize_writing_latency:'Optimize Writing Latency',optimize_writing_latency_desc:'Low-latency handwriting on exercise pages, for e-ink devices',
@@ -7301,6 +7326,9 @@
                 settings_title:'Réglages',user_settings:'Paramètres utilisateur',api_setting:'Paramètres API',api_setting_desc:'Configurer l\'IA et la synchronisation',
                 notification:'Notifications push',notification_desc:'Web Push Notification',photo_retention:'Rétention photos (jours)',photo_retention_desc:'0 = Ne jamais supprimer',exercise_time:'Temps d\'exercice',exercise_time_desc:'Temps par question (1-120 min)',exercise_time_unit:'min',
                 apple_pencil:'Mode Apple Pencil',apple_pencil_desc:'Seul le Pencil écrit ; le doigt fait défiler/zoom',
+                pencil_model:'Modèle d\'Apple Pencil',pencil_model_auto:'Détection auto',pencil_model_gen1:'1re génération',pencil_model_pro:'Pro',
+                pencil_model_desc_auto_gen1:'Auto : aucun survol détecté, traité comme 1re génération',pencil_model_desc_auto_pro:'Auto : survol détecté, traité comme Pro',
+                pencil_model_desc_gen1:'Survol non filtré ; les traits rapides ou légers restent entiers',pencil_model_desc_pro:'Survol filtré : les traits voisins ne se relient pas',
                 eink_mode:'Mode E-Ink',eink_mode_desc:'Touchez l\'écran pour tourner les pages',
                 toast_eink_on:'Mode E-Ink activé',toast_eink_off:'Mode E-Ink désactivé',
                 optimize_writing_latency:'Optimiser la latence d’écriture',optimize_writing_latency_desc:'Tracé manuscrit basse latence dans les exercices (e-ink)',
@@ -9502,6 +9530,33 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
+        // ==================== Apple Pencil 型号 ====================
+        // 下面的悬停过滤、采样点筛选和防手势，是为会悬停的 Pencil（Pro，以及 2 代、USB-C 在支持悬停的 iPad 上）写的。
+        // 1 代不会悬停，用不着这些；按间距、压力断笔的规则反而会把快写、轻写的一笔切断。
+        // 按 1 代处理时，三者都原样放行，书写与 #18 之前完全相同。
+        // 自动：本机见过触控笔悬停就按 Pro 处理，否则按 1 代处理。会悬停的笔一靠近屏幕就有悬停，落下第一笔前就能认出。
+        // 没有一台 iPad 同时支持 1 代和 Pro，所以结果记在本机即可，不参与云同步。
+        const PENCIL_MODELS = ['auto', 'gen1', 'pro'];
+        let pencilModel = 'auto';        // 设置里选的型号
+        let pencilHoverSeen = false;     // 本机见过触控笔悬停
+        try {
+            const saved = localStorage.getItem('applePencilModel');
+            if (PENCIL_MODELS.includes(saved)) pencilModel = saved;
+            pencilHoverSeen = localStorage.getItem('applePencilHoverSeen') === 'true';
+        } catch (e) {}
+
+        // 是否按 Pro 处理：过滤悬停
+        function pencilFiltersHover() {
+            return pencilModel === 'pro' || (pencilModel === 'auto' && pencilHoverSeen);
+        }
+
+        function notePencilHover() {
+            if (pencilHoverSeen) return;
+            pencilHoverSeen = true;
+            try { localStorage.setItem('applePencilHoverSeen', 'true'); } catch (e) {}
+            updatePencilModelUI();
+        }
+
         // ==================== 触控笔悬停过滤（全应用共用） ====================
         // 支持悬停的 Apple Pencil 离开屏幕后仍不断上报位置，Safari 有时还会漏发 pointerup。
         // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
@@ -9514,6 +9569,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
         function inkBlockPenGestures(canvas) {
             ['touchstart', 'touchmove', 'touchend'].forEach(type => canvas.addEventListener(type, e => {
+                if (!pencilFiltersHover()) return;
                 if (e.cancelable && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')) e.preventDefault();
             }, { passive: false }));
         }
@@ -9561,8 +9617,16 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 });
             };
 
+            // 按 1 代处理时事件原样放行；顺便看笔有没有悬停（没接触屏幕时的 pointermove），自动检测靠它
+            const passThrough = e => {
+                if (!pencilFiltersHover() && e.type === 'pointermove' && !(e.buttons & 1)) notePencilHover();
+                if (pencilFiltersHover()) return false;
+                contact = null;   // 不跟踪接触；改为按 Pro 处理后从下一次落笔算起
+                return true;
+            };
+
             const onDown = e => {
-                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
+                if (relaying || e.booxReplay || e.pointerType !== 'pen' || passThrough(e)) return;
                 if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
@@ -9570,7 +9634,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 };
             };
             const onMove = e => {
-                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
+                if (relaying || e.booxReplay || e.pointerType !== 'pen' || passThrough(e)) return;
                 if (!contact || contact.id !== e.pointerId) {
                     e.stopImmediatePropagation();
                     // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
@@ -9593,7 +9657,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 contact = null;
             };
             const onBoundary = e => {
-                if (!relaying && e.pointerType === 'pen' && !contact) e.stopImmediatePropagation();
+                if (!relaying && e.pointerType === 'pen' && !passThrough(e) && !contact) e.stopImmediatePropagation();
             };
 
             win.addEventListener('pointerdown', onDown, true);
@@ -9616,7 +9680,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         function inkEventPoints(e, since = 0) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
-            if (list && e.pointerType === 'pen') {
+            if (list && e.pointerType === 'pen' && pencilFiltersHover()) {
                 list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since
                     && (p.pressure > 0 || !(e.pressure > 0)));
             }
@@ -13517,6 +13581,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             const apToggle = document.getElementById('applePencilToggle');
             if (apToggle) apToggle.classList.toggle('on', applePencilMode);
             document.body.classList.toggle('apple-pencil-mode', applePencilMode);
+            updatePencilModelUI();   // 型号在脚本开头已从本机读出
 
             // 墨水屏模式（仅本地存储，不参与云同步）
             try {
@@ -14242,6 +14307,28 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 localStorage.setItem('applePencilMode', applePencilMode ? 'true' : 'false');
             } catch(e) {}
             showToast(applePencilMode ? i18n('toast_pencil_on') : i18n('toast_pencil_off'));
+        }
+
+        // Apple Pencil 型号：决定是否过滤悬停（见“Apple Pencil 型号”一节）
+        function setPencilModel(model) {
+            if (!PENCIL_MODELS.includes(model)) return;
+            pencilModel = model;
+            // 仅存储在 localStorage，不参与云同步
+            try { localStorage.setItem('applePencilModel', model); } catch (e) {}
+            updatePencilModelUI();
+            showToast(i18n('pencil_model') + ': ' + i18n('pencil_model_' + model));
+        }
+
+        function updatePencilModelUI() {
+            const select = document.getElementById('pencilModelSelect');
+            if (select) select.value = pencilModel;
+            const desc = document.getElementById('pencilModelDesc');
+            if (!desc) return;
+            // 自动时说明当前按哪一种处理；写进 data-i18n，切换语言时随之更新
+            const key = pencilModel !== 'auto' ? 'pencil_model_desc_' + pencilModel
+                : pencilHoverSeen ? 'pencil_model_desc_auto_pro' : 'pencil_model_desc_auto_gen1';
+            desc.setAttribute('data-i18n', key);
+            desc.textContent = i18n(key);
         }
 
         // ==================== E-Ink Mode ====================
