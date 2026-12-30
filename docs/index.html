@@ -9502,6 +9502,122 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
+        // ==================== 触控笔接触（全应用共用） ====================
+        // 笔迹只来自笔接触屏幕的时刻。按 Pointer Events 规范，buttons 里没有笔尖（1）或橡皮端（32）就是没接触，
+        // 即悬停；手指和鼠标看 buttons 是否为 0。合并采样点没有 buttons 时按所属事件判断。
+        function inkTouching(p, e = p) {
+            const buttons = typeof p.buttons === 'number' ? p.buttons : e.buttons;
+            if (typeof buttons !== 'number') return true;
+            return e.pointerType === 'pen' ? (buttons & 33) !== 0 : buttons !== 0;
+        }
+
+        // 一支笔同一时刻只有一次接触。Safari 上 Apple Pencil Pro 的悬停和接触分两条通道上报，
+        // 抬笔、落笔事件可能晚到、乱序或丢失；各手写界面只按指针编号认笔，
+        // 就会把下一次接触接到上一笔末尾，两笔之间多出一条线。
+        // 这里在最外层的捕获阶段按事件自带的时间先后理顺触控笔事件，不用任何时间、距离或压力阈值：
+        // · 笔在上一次接触之后报告没接触屏幕（悬停），或又一次落笔，上一次接触就此结束，补发 pointerup；
+        // · 接触屏幕却没有 pointerdown（被系统吞掉，或在上一次接触结束之后），从这一点另起一笔，补发 pointerdown；
+        // · 已结束的接触迟到的事件直接丢弃，不会再接到任何一笔上。
+        function installPenContactGate(win) {
+            let pen = null;   // 最近一次接触：{ id, target, start, last, end, x, y, open, keepCapture }
+            let relaying = false;
+
+            const relay = (type, target, id, x, y, buttons) => {
+                relaying = true;
+                try {
+                    (target && target.isConnected ? target : win.document).dispatchEvent(new win.PointerEvent(type, {
+                        bubbles: true, cancelable: true, composed: true,
+                        pointerId: id, pointerType: 'pen', isPrimary: true,
+                        clientX: x, clientY: y, button: 0, buttons,
+                        pressure: buttons ? 0.5 : 0
+                    }));
+                } finally {
+                    relaying = false;
+                }
+            };
+            const close = time => {
+                if (!pen || !pen.open) return;
+                pen.open = false;
+                pen.end = time;
+                relay('pointerup', pen.target, pen.id, pen.x, pen.y, 0);
+            };
+            const begin = (e, sample) => {
+                pen = {
+                    id: e.pointerId, target: e.target, start: sample.timeStamp, last: sample.timeStamp, end: null,
+                    x: sample.clientX, y: sample.clientY, open: true, keepCapture: false
+                };
+            };
+            const drop = e => {
+                e.stopImmediatePropagation();
+                if (e.type === 'pointerdown') e.preventDefault();
+            };
+            const ours = e => !relaying && e.isTrusted && e.pointerType === 'pen';
+            const stale = e => pen && e.pointerId === pen.id && e.timeStamp < pen.start;
+
+            win.addEventListener('pointerdown', e => {
+                if (!ours(e)) return;
+                if (pen && e.pointerId === pen.id && e.timeStamp <= pen.start) return drop(e);
+                close(e.timeStamp);
+                begin(e, e);
+            }, true);
+
+            const onMove = e => {
+                if (!ours(e)) return;
+                if (!inkTouching(e)) {
+                    if (pen && pen.open && e.timeStamp > pen.last) close(e.timeStamp);
+                    return;
+                }
+                if (pen && pen.open && e.pointerId === pen.id) {
+                    if (e.timeStamp < pen.start) return drop(e);
+                    pen.last = Math.max(pen.last, e.timeStamp);
+                    pen.x = e.clientX;
+                    pen.y = e.clientY;
+                    return;
+                }
+                // 接触屏幕，却不属于正在进行的接触：上一次接触已经结束，这是新的一次
+                const after = pen && pen.id === e.pointerId && !pen.open ? pen.end : -Infinity;
+                const samples = inkEventPoints(e).filter(p => p.pointerId === e.pointerId
+                    && inkTouching(p, e) && p.timeStamp > after);
+                if (!samples.length) {
+                    if (e.timeStamp <= after) return drop(e);
+                    samples.push(e);
+                }
+                close(samples[0].timeStamp);
+                begin(e, samples[0]);
+                pen.last = e.timeStamp;
+                pen.x = e.clientX;
+                pen.y = e.clientY;
+                relay('pointerdown', e.target, e.pointerId, samples[0].clientX, samples[0].clientY, e.buttons || 1);
+                if (typeof e.getCoalescedEvents === 'function') {
+                    Object.defineProperty(e, 'getCoalescedEvents', { value: () => samples.slice(), configurable: true });
+                }
+            };
+            ['pointermove', 'pointerrawupdate'].forEach(type => win.addEventListener(type, onMove, true));
+
+            const onEnd = e => {
+                if (!ours(e) || !pen) return;
+                if (pen.open && e.pointerId === pen.id && e.timeStamp >= pen.start) {
+                    pen.open = false;
+                    pen.end = e.timeStamp;
+                    return;
+                }
+                // 已经收尾的接触迟到的抬笔。浏览器随后释放指针捕获，不能让它结束同编号的新一笔
+                if (pen.open && e.pointerId === pen.id) pen.keepCapture = true;
+                drop(e);
+            };
+            ['pointerup', 'pointercancel'].forEach(type => win.addEventListener(type, onEnd, true));
+
+            ['pointerover', 'pointerenter', 'pointerout', 'pointerleave'].forEach(type => win.addEventListener(type, e => {
+                if (ours(e) && stale(e)) drop(e);
+            }, true));
+            win.addEventListener('lostpointercapture', e => {
+                if (!ours(e) || !pen || !pen.keepCapture || e.pointerId !== pen.id) return;
+                pen.keepCapture = false;
+                drop(e);
+            }, true);
+        }
+        installPenContactGate(window);
+
         // ==================== 手写笔迹：平滑、实时层与清晰画布（全部手写画布共用） ====================
         // iPad 上的锯齿有三个来源，分别由下面三组函数处理：
         // 1. Safari 给出的笔坐标可能取整到 CSS 像素，直接连线会走成台阶 → createInkSmoother
@@ -9689,11 +9805,18 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (onSegment) onSegment(drawn, point);
                 drawn = point;
             };
+            // 遇到笔没接触屏幕的采样点，这一笔就到此为止，之后的点一律不接
+            let lifted = false;
             if (!onSegment) inkLive.begin(canvas, points, style, scale);
             return {
                 move(ev) {
+                    if (lifted) return;
                     const before = points.length;
-                    for (const { clientX: x, clientY: y } of inkEventPoints(ev)) {
+                    let samples = inkEventPoints(ev).filter(p => p.pointerId === ev.pointerId);
+                    if (!samples.length) samples = [ev];
+                    for (const sample of samples) {
+                        if (!inkTouching(sample, ev)) { lifted = true; break; }
+                        const { clientX: x, clientY: y } = sample;
                         if (!isFinite(x) || !isFinite(y)) continue;
                         tip = [x, y];
                         if (smoother.push(x, y)) segmentTo(at(x, y));
