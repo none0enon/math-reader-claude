@@ -9509,7 +9509,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
         // 只连确定连续接触屏幕的点，拿不准就断开；不按时间判断。
         const PEN_WEAK_RATIO = 0.25;   // 压力不到这一笔峰值的这个比例：笔尖已离开或只是带过，不落墨
-        const PEN_JUMP_PX = 8, PEN_JUMP_RATIO = 3, PEN_FIRST_JUMP_PX = 24;   // 两点间距突然变大：中间没有笔迹，不连
+        const PEN_MAX_GAP_PX = 10;   // 两点相距超过这个距离一律不连，与书写速度无关
 
         // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
         function inkBlockPenGestures(canvas) {
@@ -9519,7 +9519,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, steps, lifted }
+            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted }
             let relaying = false;   // 正在补发的事件不再经过过滤
 
             const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
@@ -9545,23 +9545,19 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
             // 没有压感的笔 peak 始终为 0
             const offScreen = (p, peak) => !p.buttons || (peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO));
-            const jumped = (step, steps) => step > (steps.length
-                ? Math.max(PEN_JUMP_PX, Math.max(...steps) * PEN_JUMP_RATIO) : PEN_FIRST_JUMP_PX);
             // 逐个采样点决定：离开屏幕、另起一笔，还是接着写
             const classify = e => {
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
                 list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
-                let { x, y, peak, steps, lifted } = contact;
+                let { x, y, peak, lifted } = contact;
                 return (list.length ? list : [e]).map(p => {
                     if (offScreen(p, peak)) { lifted = true; return { p, off: true }; }
-                    const step = Math.hypot(p.clientX - x, p.clientY - y);
-                    const fresh = lifted || jumped(step, steps);
-                    if (fresh) { peak = 0; steps = []; }
-                    else if (step > 0) steps = [...steps, step].slice(-4);
+                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > PEN_MAX_GAP_PX;
+                    if (fresh) peak = 0;
                     peak = Math.max(peak, p.pressure);
                     x = p.clientX; y = p.clientY; lifted = false;
-                    return { p, fresh, state: { x, y, time: p.timeStamp, peak, steps } };
+                    return { p, fresh, state: { x, y, time: p.timeStamp, peak } };
                 });
             };
 
@@ -9570,7 +9566,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    peak: e.pressure, steps: [], lifted: false
+                    peak: e.pressure, lifted: false
                 };
             };
             const onMove = e => {

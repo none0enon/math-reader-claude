@@ -133,7 +133,7 @@ test('writing is not interrupted by stray samples', async () => {
 
 test('a light drag to the next letter is not drawn', () => {
     const s = setup();
-    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+    const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 18], [i * 20 + 4, 10]]);
     letters.forEach((line, i) => {
         line.forEach(([x, y], j) => s.send(i + j ? 'pointermove' : 'pointerdown', x, y));
         s.send('pointermove', i * 20 + 14, 20, { pressure: 0.03 });
@@ -146,7 +146,7 @@ test('a light drag to the next letter is not drawn', () => {
 test('strokes merged into one event are split where the pen lifted', () => {
     for (const pressure of [0, 0.02]) {
         const s = setup();
-        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 30], [i * 20 + 8, 10]]);
+        const letters = [...'wirtinger'].map((_, i) => [[i * 20, 10], [i * 20, 18], [i * 20 + 4, 10]]);
         let time = 100;
         const sample = (x, y, p = 0.4) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
         s.send('pointerdown', ...letters[0][0], { timeStamp: 100 });
@@ -189,4 +189,14 @@ test('a sudden jump between samples is never bridged', () => {
     s.send('pointermove', 40, 14);
     s.send('pointerup', 40, 14, MOUSE_HOVER);
     assert.deepEqual(s.strokes, [[[10, 10], [10, 14], [10, 18]], [[40, 10], [40, 14]]]);
+});
+
+test('fast writing does not widen the gap that may be joined', () => {
+    const s = setup();
+    s.send('pointerdown', 10, 10);
+    s.send('pointermove', 10, 20);
+    s.send('pointermove', 10, 30);
+    s.send('pointermove', 10, 12);
+    s.send('pointerup', 10, 12, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20], [10, 30]], [[10, 12]]]);
 });
