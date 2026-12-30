@@ -311,7 +311,6 @@
             button: button,
             buttons: buttons
         });
-        ev.booxReplay = true;
         el.dispatchEvent(ev);
     }
 

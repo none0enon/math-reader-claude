@@ -9502,104 +9502,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
-        const PEN_WEAK_RATIO = 0.5;
-        const PEN_MAX_GAP_PX = 5, PEN_MAX_SPARSE_GAP_PX = 10;
-
-        function inkBlockPenGestures(canvas) {
-            ['touchstart', 'touchmove', 'touchend'].forEach(type => canvas.addEventListener(type, e => {
-                if (e.cancelable && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')) e.preventDefault();
-            }, { passive: false }));
-        }
-
-        function installPenHoverGate(win) {
-            let contact = null;
-            let relaying = false;
-
-            const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
-                const event = new win.PointerEvent(type, {
-                    bubbles: true, cancelable: true, composed: true,
-                    pointerId: id, pointerType: 'pen', isPrimary: true,
-                    clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
-                });
-                Object.defineProperty(event, 'timeStamp', { value: time });
-                relaying = true;
-                try {
-                    (target.isConnected ? target : win.document).dispatchEvent(event);
-                } finally {
-                    relaying = false;
-                }
-            };
-            const lift = () => {
-                if (contact.lifted) return;
-                contact.lifted = true;
-                relay('pointerup', contact, 0, 0);
-            };
-
-            const offScreen = (p, peak) => !p.buttons || (peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO));
-            const classify = e => {
-                let list = [];
-                try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
-                list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
-                const gap = list.length > 1 ? PEN_MAX_GAP_PX : PEN_MAX_SPARSE_GAP_PX;
-                let { x, y, peak, lifted } = contact;
-                return (list.length ? list : [e]).map(p => {
-                    if (offScreen(p, peak)) { lifted = true; return { p, off: true }; }
-                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > gap;
-                    if (fresh) peak = 0;
-                    peak = Math.max(peak, p.pressure);
-                    x = p.clientX; y = p.clientY; lifted = false;
-                    return { p, fresh, state: { x, y, time: p.timeStamp, peak } };
-                });
-            };
-
-            const onDown = e => {
-                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
-                if (contact) lift();
-                contact = {
-                    id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    start: e.timeStamp, peak: e.pressure, lifted: false
-                };
-            };
-            const onMove = e => {
-                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
-                if (!contact || contact.id !== e.pointerId) {
-                    e.stopImmediatePropagation();
-                    if (contact && e.timeStamp > contact.time && (e.clientX >= 0 || e.clientY >= 0)) lift();
-                    return;
-                }
-                const items = classify(e);
-                const whole = items.every(item => !item.off && !item.fresh);
-                if (!whole) e.stopImmediatePropagation();
-                if (e.type !== 'pointermove') return;
-                for (const { p, off, fresh, state } of items) {
-                    if (off) { lift(); continue; }
-                    if (fresh) { lift(); contact.target = e.target; }
-                    Object.assign(contact, state, { lifted: false });
-                    if (!whole) relay(fresh ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
-                }
-            };
-            const onEnd = e => {
-                if (relaying || !contact || e.pointerId !== contact.id) return;
-                contact = null;
-            };
-            const onBoundary = e => {
-                if (!relaying && e.pointerType === 'pen' && !contact) e.stopImmediatePropagation();
-            };
-
-            const onPenTouch = e => {
-                if (contact && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')
-                        && (e.type !== 'touchstart' || e.timeStamp > contact.start)) lift();
-            };
-            ['touchstart', 'touchend', 'touchcancel']
-                .forEach(type => win.addEventListener(type, onPenTouch, { capture: true, passive: true }));
-            win.addEventListener('pointerdown', onDown, true);
-            ['pointermove', 'pointerrawupdate'].forEach(type => win.addEventListener(type, onMove, true));
-            ['pointerup', 'pointercancel'].forEach(type => win.addEventListener(type, onEnd, true));
-            ['pointerover', 'pointerenter', 'pointerout', 'pointerleave']
-                .forEach(type => win.addEventListener(type, onBoundary, true));
-        }
-        installPenHoverGate(window);
-
         // ==================== 手写笔迹：平滑、实时层与清晰画布（全部手写画布共用） ====================
         // iPad 上的锯齿有三个来源，分别由下面三组函数处理：
         // 1. Safari 给出的笔坐标可能取整到 CSS 像素，直接连线会走成台阶 → createInkSmoother
@@ -9607,13 +9509,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 3. 画布像素少于屏幕像素，或整页太大只能降分辨率 → inkFitWindow 只为可见区域分配画布
         const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
-        function inkEventPoints(e, since = 0) {
+        // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身
+        function inkEventPoints(e) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
-            if (list && e.pointerType === 'pen') {
-                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since
-                    && (p.pressure > 0 || !(e.pressure > 0)));
-            }
             return list && list.length ? list : [e];
         }
 
@@ -9794,7 +9693,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return {
                 move(ev) {
                     const before = points.length;
-                    for (const { clientX: x, clientY: y } of inkEventPoints(ev, e.timeStamp)) {
+                    for (const { clientX: x, clientY: y } of inkEventPoints(ev)) {
                         if (!isFinite(x) || !isFinite(y)) continue;
                         tip = [x, y];
                         if (smoother.push(x, y)) segmentTo(at(x, y));
@@ -9961,7 +9860,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             content.style.cssText = `position:relative;width:${DRAFT_CANVAS_SIZE}px;height:${DRAFT_CANVAS_SIZE}px;`;
             canvas.replaceWith(content);
             content.appendChild(canvas);
-            inkBlockPenGestures(canvas);
 
             const styleOf = op => ({ color: op.color, width: op.width, composite: op.erase ? 'destination-out' : 'source-over' });
             const visibleOperations = () => operations.slice(operations.map(op => !!op.clear).lastIndexOf(true) + 1);
@@ -11764,7 +11662,6 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             let drawing = false;
             let activePointerId = -1;
             let inkPen = null;
-            inkBlockPenGestures(annoCanvas);
 
             function pointerToCanvasXY(e) {
                 const rect = annoCanvas.getBoundingClientRect();
@@ -23774,7 +23671,6 @@ ${i18n('prompt_lecture_gen')}`;
             restoreLecturePenPrefs();
 
             // Use pointer events for Apple Pencil distinction
-            inkBlockPenGestures(canvas);
             canvas.addEventListener('pointerdown', handleLecturePenPointerDown);
             canvas.addEventListener('pointermove', handleLecturePenPointerMove);
             canvas.addEventListener('pointerup', handleLecturePenPointerUp);
@@ -35544,7 +35440,6 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const c = document.getElementById('nbCanvas');
             if (c._nbBound) return;
             c._nbBound = true;
-            inkBlockPenGestures(c);
             c.addEventListener('pointerdown', nbPointerDown);
             c.addEventListener('pointermove', nbPointerMove);
             c.addEventListener('pointerup', nbPointerUp);
