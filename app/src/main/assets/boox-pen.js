@@ -311,6 +311,7 @@
             button: button,
             buttons: buttons
         });
+        ev.booxReplay = true;   // 原生整笔回放，不做断笔判断
         el.dispatchEvent(ev);
     }
 
