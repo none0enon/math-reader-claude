@@ -9502,6 +9502,108 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         })();
 
+        // ==================== 触控笔悬停过滤（全应用共用） ====================
+        // 支持悬停的 Apple Pencil 离开屏幕后仍不断上报位置，Safari 有时还会漏发 pointerup。
+        // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
+        // 这里在最外层的捕获阶段丢弃全部悬停事件，任何界面都读不到；笔已抬起却没有 pointerup 时补发一个。
+        // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
+        // 只连确定连续接触屏幕的点，拿不准就断开；不按时间判断。
+        const PEN_WEAK_RATIO = 0.25;   // 压力不到这一笔峰值的这个比例：笔尖已离开或只是带过，不落墨
+        const PEN_MAX_GAP_PX = 10;   // 两点相距超过这个距离一律不连，与书写速度无关
+
+        // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
+        function inkBlockPenGestures(canvas) {
+            ['touchstart', 'touchmove', 'touchend'].forEach(type => canvas.addEventListener(type, e => {
+                if (e.cancelable && Array.from(e.changedTouches).some(t => t.touchType === 'stylus')) e.preventDefault();
+            }, { passive: false }));
+        }
+
+        function installPenHoverGate(win) {
+            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted }
+            let relaying = false;   // 正在补发的事件不再经过过滤
+
+            const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
+                const event = new win.PointerEvent(type, {
+                    bubbles: true, cancelable: true, composed: true,
+                    pointerId: id, pointerType: 'pen', isPrimary: true,
+                    clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons, pressure
+                });
+                // 沿用采样时间，否则后面真实事件里的采样点会被当成落笔前的旧点丢掉
+                Object.defineProperty(event, 'timeStamp', { value: time });
+                relaying = true;
+                try {
+                    (target.isConnected ? target : win.document).dispatchEvent(event);
+                } finally {
+                    relaying = false;
+                }
+            };
+            const lift = () => {
+                if (contact.lifted) return;
+                contact.lifted = true;
+                relay('pointerup', contact, 0, 0);
+            };
+
+            // 没有压感的笔 peak 始终为 0
+            const offScreen = (p, peak) => !p.buttons || (peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO));
+            // 逐个采样点决定：离开屏幕、另起一笔，还是接着写
+            const classify = e => {
+                let list = [];
+                try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
+                list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
+                let { x, y, peak, lifted } = contact;
+                return (list.length ? list : [e]).map(p => {
+                    if (offScreen(p, peak)) { lifted = true; return { p, off: true }; }
+                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > PEN_MAX_GAP_PX;
+                    if (fresh) peak = 0;
+                    peak = Math.max(peak, p.pressure);
+                    x = p.clientX; y = p.clientY; lifted = false;
+                    return { p, fresh, state: { x, y, time: p.timeStamp, peak } };
+                });
+            };
+
+            const onDown = e => {
+                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
+                if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
+                contact = {
+                    id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
+                    peak: e.pressure, lifted: false
+                };
+            };
+            const onMove = e => {
+                if (relaying || e.booxReplay || e.pointerType !== 'pen') return;
+                if (!contact || contact.id !== e.pointerId) {
+                    e.stopImmediatePropagation();
+                    // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
+                    if (contact && e.timeStamp > contact.time && (e.clientX >= 0 || e.clientY >= 0)) lift();
+                    return;
+                }
+                const items = classify(e);
+                const whole = items.every(item => !item.off && !item.fresh);
+                if (!whole) e.stopImmediatePropagation();
+                if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
+                for (const { p, off, fresh, state } of items) {
+                    if (off) { lift(); continue; }
+                    if (fresh) { lift(); contact.target = e.target; }
+                    Object.assign(contact, state, { lifted: false });
+                    if (!whole) relay(fresh ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
+                }
+            };
+            const onEnd = e => {
+                if (relaying || !contact || e.pointerId !== contact.id) return;
+                contact = null;
+            };
+            const onBoundary = e => {
+                if (!relaying && e.pointerType === 'pen' && !contact) e.stopImmediatePropagation();
+            };
+
+            win.addEventListener('pointerdown', onDown, true);
+            ['pointermove', 'pointerrawupdate'].forEach(type => win.addEventListener(type, onMove, true));
+            ['pointerup', 'pointercancel'].forEach(type => win.addEventListener(type, onEnd, true));
+            ['pointerover', 'pointerenter', 'pointerout', 'pointerleave']
+                .forEach(type => win.addEventListener(type, onBoundary, true));
+        }
+        installPenHoverGate(window);
+
         // ==================== 手写笔迹：平滑、实时层与清晰画布（全部手写画布共用） ====================
         // iPad 上的锯齿有三个来源，分别由下面三组函数处理：
         // 1. Safari 给出的笔坐标可能取整到 CSS 像素，直接连线会走成台阶 → createInkSmoother
@@ -9509,10 +9611,15 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 3. 画布像素少于屏幕像素，或整页太大只能降分辨率 → inkFitWindow 只为可见区域分配画布
         const INK_MAX_WINDOW_PIXELS = 8 * 1024 * 1024;   // 每张笔迹画布最多占 32 MB
 
-        // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身
-        function inkEventPoints(e) {
+        // 两次事件之间的全部采样点；不支持或为空（合成事件）时退回事件本身。
+        // 触控笔的采样点里可能混有落笔前（早于 since）的悬停点或手掌的点，连进笔迹就成了连笔，先剔除
+        function inkEventPoints(e, since = 0) {
             let list = null;
             try { list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null; } catch (err) {}
+            if (list && e.pointerType === 'pen') {
+                list = list.filter(p => p.pointerId === e.pointerId && p.timeStamp >= since
+                    && (p.pressure > 0 || !(e.pressure > 0)));
+            }
             return list && list.length ? list : [e];
         }
 
@@ -9693,7 +9800,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return {
                 move(ev) {
                     const before = points.length;
-                    for (const { clientX: x, clientY: y } of inkEventPoints(ev)) {
+                    for (const { clientX: x, clientY: y } of inkEventPoints(ev, e.timeStamp)) {
                         if (!isFinite(x) || !isFinite(y)) continue;
                         tip = [x, y];
                         if (smoother.push(x, y)) segmentTo(at(x, y));
@@ -9860,6 +9967,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             content.style.cssText = `position:relative;width:${DRAFT_CANVAS_SIZE}px;height:${DRAFT_CANVAS_SIZE}px;`;
             canvas.replaceWith(content);
             content.appendChild(canvas);
+            inkBlockPenGestures(canvas);
 
             const styleOf = op => ({ color: op.color, width: op.width, composite: op.erase ? 'destination-out' : 'source-over' });
             const visibleOperations = () => operations.slice(operations.map(op => !!op.clear).lastIndexOf(true) + 1);
@@ -11662,6 +11770,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             let drawing = false;
             let activePointerId = -1;
             let inkPen = null;
+            inkBlockPenGestures(annoCanvas);
 
             function pointerToCanvasXY(e) {
                 const rect = annoCanvas.getBoundingClientRect();
@@ -23671,6 +23780,7 @@ ${i18n('prompt_lecture_gen')}`;
             restoreLecturePenPrefs();
 
             // Use pointer events for Apple Pencil distinction
+            inkBlockPenGestures(canvas);
             canvas.addEventListener('pointerdown', handleLecturePenPointerDown);
             canvas.addEventListener('pointermove', handleLecturePenPointerMove);
             canvas.addEventListener('pointerup', handleLecturePenPointerUp);
@@ -35440,6 +35550,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const c = document.getElementById('nbCanvas');
             if (c._nbBound) return;
             c._nbBound = true;
+            inkBlockPenGestures(c);
             c.addEventListener('pointerdown', nbPointerDown);
             c.addEventListener('pointermove', nbPointerMove);
             c.addEventListener('pointerup', nbPointerUp);
