@@ -50,16 +50,21 @@ function systemPrompts(lang) {
 
 // 每种语言里“硬约束 / 听懂否定 / 被纠正时先认 / 附件可引用”四条规则的标志性字句
 const MARKERS = {
-    zh: ['5. 用户的限制是硬约束', '“用你妈 X”', '7. 被纠正时先认', '关于附件', '可以直接引用附件里的编号和原文'],
-    en: ['5. The user\'s restrictions are hard constraints', '"use X my ass"', '7. Acknowledge corrections first',
+    zh: ['5. 用户的限制是硬约束', '“用你妈 X”', '不要反问用户，也不要让用户确认，直接给出回答', '7. 被纠正时先认', '关于附件',
+        '可以直接引用附件里的编号和原文'],
+    en: ['5. The user\'s restrictions are hard constraints', '"use X my ass"',
+        'Do not ask the user questions or ask them to confirm; answer directly.', '7. Acknowledge corrections first',
         'About the attachment', 'cite its numbering and wording directly'],
-    fr: ['5. Les restrictions de l\'utilisateur sont impératives', '« X mon cul »', '7. Reconnaître la correction d\'abord',
+    fr: ['5. Les restrictions de l\'utilisateur sont impératives', '« X mon cul »',
+        'Ne pose pas de question à l\'utilisateur et ne lui demande pas de confirmer ; réponds directement.',
+        '7. Reconnaître la correction d\'abord',
         'À propos de la pièce jointe', 'cite directement sa numérotation et son texte']
 };
 
-// 旧的 stage2 规则禁止追问时提及附件，用户说“别用 2.3(i)”时模型就没法接这个话
+// 旧的 stage2 规则禁止追问时提及附件，用户说“别用 2.3(i)”时模型就没法接这个话；
+// 也不许任何一条叫模型反问用户、让用户确认
 const FORBIDDEN = [/stage\s*2/i, /禁止结合附件/, /严禁提及、暗示或关联任何附件/, /no attachment reference/i,
-    /sans référence à la pièce jointe/i];
+    /sans référence à la pièce jointe/i, /问清楚/, /ask in one sentence/i, /pose la question en une phrase/i];
 
 for (const lang of LANGS) {
     test(`${lang}: every chat's system prompt carries the constraint and correction rules`, () => {
