@@ -138,7 +138,7 @@ iPhone/iPad PWA 中超过 5 分钟或 10 MB 的 AAC/M4A 长录音需要配置 Ge
 #### 创建和编辑笔记本
 
 1. 打开 **笔记**，点击“笔记本”栏空白处，输入名称并选择模板：空白、宽横线、窄横线、康奈尔或会议记录。
-2. 顶部三个笔刷可单击切换、双击设置；另有整笔橡皮、撤销/重做和前后翻页。
+2. 顶部三个笔刷可单击切换、双击设置；颜色可选黑、深灰、浅灰、蓝、红、绿，套索选中的笔迹和文本框也能改成这些颜色。另有整笔橡皮、撤销/重做和前后翻页。
 3. 左侧工具包括模板、套索、文本、图形、页面管理、缩放、导出、插入、AI 对话、搜索、加入复习和更多。
 4. 图形工具支持圆、长方形、三角形、直线、平滑曲线、箭头、二维坐标系和三维坐标系。
 5. 页面管理可在当前页前后插页、删除页面或把 PDF 页插入笔记本；单次 PDF 导入最多取前 60 页。
@@ -331,7 +331,7 @@ For a paper, run **Generate Abstract**. The result appears in the Abstracts colu
 
 ### 7. Notebooks and spaced review
 
-Create a notebook from the empty Notebooks column and choose Blank, Wide ruled, Narrow ruled, Cornell, or Meeting Notes. The editor provides configurable brush presets, stroke eraser, undo/redo, lasso, text, shapes, templates, page management, 50–200% zoom, media insertion, AI chat, search, and export.
+Create a notebook from the empty Notebooks column and choose Blank, Wide ruled, Narrow ruled, Cornell, or Meeting Notes. The editor provides configurable brush presets (black, dark gray, light gray, blue, red, and green), stroke eraser, undo/redo, lasso, text, shapes, templates, page management, 50–200% zoom, media insertion, AI chat, search, and export.
 
 - Shapes include circle, rectangle, triangle, line, smooth curve, arrow, and 2D/3D axes.
 - Insert pages before or after the current page, or import up to the first 60 pages of a PDF as notebook pages.
