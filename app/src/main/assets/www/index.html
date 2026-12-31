@@ -25639,21 +25639,6 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             });
         })();
 
-        // ==================== 禁止双指放大整个网页 ====================
-        // iPad 的 Safari 不理会 viewport 里的 user-scalable=no：双指一捏，整个网页就被放大，退出笔记本再进也不会复原，
-        // 而笔记本里的缩放仍显示 100%。阅读页的双指缩放由上面的代码处理，其余界面都在这里拦下。
-        // 网页已经放大时放行，否则捏不回原来的大小；从 1 倍开始的手势全程拦下。
-        let pageZoomGestureBlocked = false;
-        function blockPageZoom(e) {
-            if (!navigator.maxTouchPoints) return;   // Mac 触控板照旧
-            if (e.type === 'gesturestart') {
-                pageZoomGestureBlocked = !(window.visualViewport && window.visualViewport.scale > 1.01);
-            }
-            if (pageZoomGestureBlocked) e.preventDefault();
-        }
-        ['gesturestart', 'gesturechange'].forEach(type =>
-            document.addEventListener(type, blockPageZoom, { passive: false }));
-
         // Close note bubbles on tap outside
         document.addEventListener('click', (e) => {
             if (!e.target.closest('.annotation-marker') && !e.target.closest('.note-bubble')) {
