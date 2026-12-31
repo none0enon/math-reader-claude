@@ -48,36 +48,40 @@ function systemPrompts(lang) {
     };
 }
 
-// 每种语言里“硬约束 / 听懂否定 / 被纠正时先认 / 附件可引用”四条规则的标志性字句
-const MARKERS = {
-    zh: ['5. 用户的限制是硬约束', '“用你妈 X”', '不要反问用户，也不要让用户确认，直接给出回答', '7. 被纠正时先认', '关于附件',
-        '可以直接引用附件里的编号和原文'],
-    en: ['5. The user\'s restrictions are hard constraints', '"use X my ass"',
-        'Do not ask the user questions or ask them to confirm; answer directly.', '7. Acknowledge corrections first',
-        'About the attachment', 'cite its numbering and wording directly'],
-    fr: ['5. Les restrictions de l\'utilisateur sont impératives', '« X mon cul »',
-        'Ne pose pas de question à l\'utilisateur et ne lui demande pas de confirmer ; réponds directement.',
-        '7. Reconnaître la correction d\'abord',
-        'À propos de la pièce jointe', 'cite directement sa numérotation et son texte']
+// 开头一段是用户自己写的，必须与原文一字不差
+const OPENINGS = {
+    zh: '请根据用户问题给出帮助。回答必须严格基于纯数学：给出严谨的定义、定理与证明，使用规范的数学语言和符号。简洁、准确、数学专业。严禁使用任何比喻、类比或直觉化的形象说法；严禁从物理（如力、能量、运动、场等物理概念或物理直觉）角度进行解释。只就数学本身进行论述。',
+    en: 'Help the user based on their question. Answers must be strictly grounded in pure mathematics: give rigorous definitions, theorems, and proofs using formal mathematical language and notation. Be concise, accurate, and mathematically professional. Strictly forbid any metaphors, analogies, or intuitive imagery; strictly forbid explanations from a physics perspective (forces, energy, motion, fields, or physical intuition). Discuss the mathematics itself only.',
+    fr: 'Aide l\'utilisateur. Les réponses doivent reposer strictement sur les mathématiques pures : définitions, théorèmes et démonstrations rigoureux, avec un langage et une notation mathématiques formels. Sois concis, précis et professionnel. Interdis strictement toute métaphore, analogie ou image intuitive ; interdis strictement les explications d\'ordre physique (forces, énergie, mouvement, champs ou intuition physique). Traite uniquement des mathématiques elles-mêmes.'
 };
 
-// 旧的 stage2 规则禁止追问时提及附件，用户说“别用 2.3(i)”时模型就没法接这个话；
-// 也不许任何一条叫模型反问用户、让用户确认
-const FORBIDDEN = [/stage\s*2/i, /禁止结合附件/, /严禁提及、暗示或关联任何附件/, /no attachment reference/i,
-    /sans référence à la pièce jointe/i, /问清楚/, /ask in one sentence/i, /pose la question en une phrase/i];
+// Gemini 改写后新增的“服从禁用要求 / 不反问 / stage 2 执行准则”的标志性字句
+const MARKERS = {
+    zh: ['4. 严格服从排除与禁用要求', '不得反问用户，也不得请用户确认', '执行准则（必须严格遵守）：',
+        '- 若用户在 stage 2 中对先前回答提出禁用或排除某方法的限制'],
+    en: ['4. Strictly obey exclusions and prohibitions', 'ask questions back to the user, or ask the user to confirm',
+        'Execution rules (must be strictly followed):', '- If the user imposes a restriction disabling or excluding a method in stage 2'],
+    fr: ['4. Respect strict des exclusions et interdictions', 'ne posez pas de questions en retour à l\'utilisateur',
+        'Règles d\'exécution (à respecter strictement) :', '- Si l\'utilisateur impose au stage 2 une restriction']
+};
 
 for (const lang of LANGS) {
-    test(`${lang}: every chat's system prompt carries the constraint and correction rules`, () => {
+    test(`${lang}: the opening paragraph is the user's original text, unchanged`, () => {
+        const help = text(lang, 'prompt_help_instruction');
+        assert.equal(help.slice(0, help.indexOf('\n\n')), OPENINGS[lang]);
+    });
+
+    test(`${lang}: every chat's system prompt carries the prohibition and no-questions rules`, () => {
         for (const [kind, prompt] of Object.entries(systemPrompts(lang))) {
+            assert.ok(prompt.includes(OPENINGS[lang]), `${kind} prompt lacks the opening paragraph`);
             for (const marker of MARKERS[lang]) assert.ok(prompt.includes(marker), `${kind} prompt lacks ${marker}`);
-            for (const re of FORBIDDEN) assert.doesNotMatch(prompt, re, `${kind} prompt still has ${re}`);
         }
     });
 
-    test(`${lang}: response strategy keeps rules 1-4 and numbers 1-7 in order`, () => {
+    test(`${lang}: response strategy is numbered 1-5 in order`, () => {
         const help = text(lang, 'prompt_help_instruction');
         const numbers = [...help.matchAll(/^(\d)\. /gm)].map(m => Number(m[1]));
-        assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7]);
+        assert.deepEqual(numbers, [1, 2, 3, 4, 5]);
     });
 }
 
