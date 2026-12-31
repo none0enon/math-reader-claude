@@ -174,6 +174,29 @@ test('a light turn in u merged into one event stays one stroke', () => {
     assert.deepEqual(s.strokes, [[[30, 30], ...u.map(([x, y]) => [x, y])]]);
 });
 
+test('a light run back up the stem of an h stays one stroke', () => {
+    // 竖写到底变轻，沿竖轻轻往上折回 14 像素，离开竖时压实写拱
+    const s = setup();
+    const h = [[10, 0, HEAVY], [10, 10, HEAVY], [10, 20, HEAVY], [10, 30, HEAVY], [10, 40, HEAVY],
+        [10, 38, LIGHT], [10, 34, LIGHT], [10, 30, LIGHT], [11, 26, LIGHT],
+        [13, 23, { pressure: 0.3 }], [18, 20, HEAVY], [24, 22, HEAVY], [26, 30, HEAVY], [26, 40, HEAVY]];
+    h.forEach(([x, y, init], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, init));
+    s.send('pointerup', 26, 40, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [h.map(([x, y]) => [x, y])]);
+});
+
+test('a light turn where the bowl of an a meets its stem stays one stroke', () => {
+    // 从右上起笔逆时针写圈，回到右上角变轻，折回沿右边往下，再压实写竖
+    const s = setup();
+    const a = [[28, 14, HEAVY], [22, 12, HEAVY], [16, 14, HEAVY], [12, 20, HEAVY], [14, 27, HEAVY], [20, 30, HEAVY],
+        [26, 27, HEAVY], [28, 21, HEAVY], [28, 14, HEAVY],
+        [28, 12, LIGHT], [28, 13, LIGHT], [28, 16, LIGHT], [28, 20, LIGHT],
+        [28, 24, HEAVY], [28, 30, HEAVY], [30, 32, HEAVY]];
+    a.forEach(([x, y, init], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, init));
+    s.send('pointerup', 30, 32, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [a.map(([x, y]) => [x, y])]);
+});
+
 test('a light tail that ends a stroke is still not drawn', () => {
     const s = setup();
     s.send('pointerdown', 10, 10, HEAVY);
@@ -197,6 +220,39 @@ test('the dot of an i is never joined to its stem', () => {
     s.send('pointermove', 10, 14, HEAVY);
     finish(s, 10, 14);
     assert.deepEqual(s.strokes, [stem, [[10, 14]]]);
+
+    // 笔贴着竖轻轻走回顶端，点在竖的上端之上 5 像素：沿竖走多远都不算，离开竖就断开
+    s = setup();
+    writeStem(s);
+    for (const y of [28, 24, 20, 17]) s.send('pointermove', 10, y, LIGHT);
+    s.send('pointermove', 10, 15, HEAVY);
+    finish(s, 10, 15);
+    assert.deepEqual(s.strokes, [stem, [[10, 15]]]);
+
+    // 点在竖的上端斜上方 5 像素
+    s = setup();
+    writeStem(s);
+    for (const y of [28, 23]) s.send('pointermove', 10, y, LIGHT);
+    s.send('pointermove', 11, 18, LIGHT);
+    s.send('pointermove', 13, 16, HEAVY);
+    finish(s, 13, 16);
+    assert.deepEqual(s.strokes, [stem, [[13, 16]]]);
+
+    // 点压实后稍微拖了一下（短于 10 像素），以抬笔、变轻、压力归零或跳开结束：点单独成一笔
+    const dash = [[10, 14], [12, 13], [15, 13]];
+    for (const [name, end] of [
+        ['pointerup', s => finish(s, 15, 13)],
+        ['light', s => { s.send('pointermove', 16, 13, LIGHT); finish(s, 16, 13); }],
+        ['zero pressure', s => { s.send('pointermove', 16, 13, TOUCH_HOVER); finish(s, 16, 13); }],
+        ['jump', s => { s.send('pointermove', 40, 20, HEAVY); s.send('pointermove', 40, 30, HEAVY); finish(s, 40, 30); }]
+    ]) {
+        s = setup();
+        writeStem(s);
+        for (const y of [29, 24, 18]) s.send('pointermove', 10, y, LIGHT);
+        dash.forEach(([x, y]) => s.send('pointermove', x, y, HEAVY));
+        end(s);
+        assert.deepEqual(s.strokes.slice(0, 2), [stem, dash], name);
+    }
 
     // 从下往上写的小号 i（下标）：竖的上端离点只有 5 像素
     s = setup();
@@ -278,11 +334,45 @@ test('an s that goes light for a moment on its upper curve is one stroke', () =>
     assert.deepEqual(s.strokes, [points]);
 });
 
-test('an s that stays light for more than 4 px is still split there', () => {
-    // 与 i 的点同一条界线：变轻后走出 4 像素就当作抬笔
+test('an s that stays light for a stretch of its curve is one stroke', () => {
+    // 上弯轻 3 个点（约 5 像素）、5 个点（约 8 像素），下弯轻 4 个点；轻到峰值的 20%，不只是擦过
+    for (const [from, to] of [[10, 12], [10, 14], [18, 21]]) {
+        const s = setup();
+        const points = writeS(s, i => i >= from && i <= to ? 0.1 : 0.5);
+        assert.deepEqual(s.strokes, [points], `light from ${from} to ${to}`);
+    }
+});
+
+test('an s that goes light just before its end keeps its end apart, like the dot of an i', () => {
+    // 重新压实后只剩不到 10 像素就收笔，与 i 的点分不开：轻的那段不画，末尾单独成一笔，与之前相同
     const s = setup();
-    const points = writeS(s, i => i >= 10 && i <= 12 ? 0.1 : 0.5);
-    assert.deepEqual(s.strokes, [points.slice(0, 10), points.slice(13)]);
+    const points = writeS(s, i => i >= 22 && i <= 26 ? 0.1 : 0.5);
+    assert.deepEqual(s.strokes, [points.slice(0, 22), points.slice(27)]);
+});
+
+test('an s that goes light merged into one event is one stroke', () => {
+    const s = setup();
+    let time = 100;
+    const points = [];
+    const recorder = { send: (type, x, y, init) => type === 'pointerup' || points.push([x, y, init.pressure]) };
+    writeS(recorder, i => i >= 10 && i <= 14 ? 0.1 : 0.5);
+    const samples = points.map(([x, y, pressure]) => ({ pointerId: 5, buttons: 1, pressure, timeStamp: ++time, clientX: x, clientY: y }));
+    s.send('pointerdown', points[0][0], points[0][1], { pressure: 0.5, timeStamp: 101 });
+    s.send('pointermove', ...points[points.length - 1].slice(0, 2), { pressure: 0.5, timeStamp: time, getCoalescedEvents: () => samples.slice(1) });
+    s.send('pointerup', ...points[points.length - 1].slice(0, 2), MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [points.map(([x, y]) => [x, y])]);
+});
+
+test('a faint graze off a letter is not drawn and does not join the next one', () => {
+    // 竖写完，只是擦着屏幕（峰值的 7.5%）往右离开竖，再写下一个字母
+    const s = setup();
+    const stem = [[10, 0], [10, 10], [10, 20], [10, 30]];
+    const next = [[18, 24], [18, 34], [18, 44]];
+    stem.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y));
+    for (const [x, y] of [[13, 28], [16, 26]]) s.send('pointermove', x, y, { pressure: 0.03 });
+    next.forEach(([x, y]) => s.send('pointermove', x, y));
+    s.send('pointerup', 18, 44, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [stem, next]);
 });
 
 test('strokes merged into one event are split where the pen lifted', () => {
