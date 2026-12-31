@@ -13889,6 +13889,15 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
         }
 
+        // 兼容 /v1 等基础地址和完整接口地址，保留中转路径与查询参数。
+        function aiEndpointUrl(url, endpoint) {
+            const target = new URL(String(url || '').trim());
+            const path = target.pathname.replace(/\/+$/, '');
+            const base = path.replace(/\/(?:chat\/completions|messages|models)$/, '');
+            target.pathname = base + '/' + endpoint;
+            return target.href;
+        }
+
         function isVertexGeminiUrl(url) {
             try {
                 const host = new URL(url).hostname;
@@ -13980,8 +13989,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                         .filter(Boolean);
                 } else {
                     // OpenAI 兼容：GET {base}/models with Bearer
-                    const baseUrl = rawUrl.replace('/chat/completions', '').replace('/messages', '');
-                    response = await fetch(baseUrl + '/models', {
+                    response = await fetch(aiEndpointUrl(rawUrl, 'models'), {
                         method: 'GET',
                         headers: { 'Authorization': `Bearer ${key}` }
                     });
@@ -22001,19 +22009,19 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 return await doGeminiRequest(config, systemPrompt, messages, options);
             }
 
-            // OpenAI / DeepSeek / Claude / 其他 OpenAI 兼容：用 chat/completions 协议
-            // 这些渠道中只有 Claude 支持原生 PDF，其他需要靠文本预提取兜底
+            // Claude 的文本、图片和 PDF 请求都走 Messages API。
+            if (config.provider === 'claude' || /anthropic\.com/.test(config.url) ||
+                /\/messages\/?(?:[?#]|$)/.test(config.url)) {
+                const claudeMessages = options.pdfAttachment
+                    ? await embedPdfForClaude(messages, options.pdfAttachment) : messages;
+                return await doClaudeRequest(config, systemPrompt, claudeMessages, options);
+            }
+
+            // OpenAI / DeepSeek / 其他 OpenAI 兼容渠道：PDF 回退到文本提取。
             let finalMessages = messages;
             if (options.pdfAttachment) {
-                if (config.provider === 'claude' || /anthropic\.com/.test(config.url)) {
-                    // Claude Messages API: document 块
-                    finalMessages = await embedPdfForClaude(messages, options.pdfAttachment);
-                    return await doClaudeRequest(config, systemPrompt, finalMessages, options);
-                } else {
-                    // OpenAI / DeepSeek / 其他：不支持 PDF，回退文本提取
-                    const extractedText = await extractPdfTextAsFallback(options.pdfAttachment);
-                    finalMessages = injectPdfTextIntoLastUser(messages, extractedText);
-                }
+                const extractedText = await extractPdfTextAsFallback(options.pdfAttachment);
+                finalMessages = injectPdfTextIntoLastUser(messages, extractedText);
             }
 
             // 把内部统一的 audio 内容块转换为 OpenAI 的 input_audio 格式
@@ -22053,7 +22061,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
             const { response, errText } = await sendAIRequestWithTokenRetry(config, options, maxTokens => {
                 requestBody.max_tokens = maxTokens;
-                return fetch(config.url, {
+                return fetch(aiEndpointUrl(config.url, 'chat/completions'), {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -22114,14 +22122,27 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return out;
         }
 
-        // Claude Messages API 封装（仅用于带 PDF 附件的情形）
+        // Claude Messages API 封装；内部 image_url 块转换为 Claude 的 image/source 格式。
         async function doClaudeRequest(config, systemPrompt, messages, options = {}) {
             const model = claudeModelInfo(config.model);
-            const body = { model: config.model, messages };
+            const body = {
+                model: config.model,
+                messages: messages.map(message => ({
+                    ...message,
+                    content: Array.isArray(message.content) ? message.content.map(item => {
+                        if (item.type !== 'image_url') return item;
+                        const url = item.image_url.url;
+                        const data = url.match(/^data:([^;]+);base64,([\s\S]+)$/);
+                        return { type: 'image', source: data
+                            ? { type: 'base64', media_type: data[1], data: data[2] }
+                            : { type: 'url', url } };
+                    }) : message.content
+                }))
+            };
             // 较新的模型带 temperature 会被拒绝（400）
             if (!model?.noSampling) body.temperature = options.temperature != null ? options.temperature : 0.7;
             if (systemPrompt) body.system = systemPrompt;
-            if (options.onDelta) {
+            if (options.stream || options.onDelta) {
                 body.stream = true;
                 // 默认就会思考的模型流式时要回思考摘要（display 默认是 omitted，思考内容为空）。
                 // 只决定是否返回思考内容，思考多少、计费都不变
@@ -22129,7 +22150,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }
             const { response, errText } = await sendAIRequestDroppingRejected(config, options, maxTokens => {
                 body.max_tokens = maxTokens;
-                return fetch(config.url, {
+                return fetch(aiEndpointUrl(config.url, 'messages'), {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -22143,6 +22164,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             if (!response.ok) {
                 throw new Error(i18n('claude_api_error', response.status, errText));
             }
+            if (options.stream) return response;
             const textOf = data => Array.isArray(data.content)
                 ? data.content.filter(x => x.type === 'text').map(x => x.text).join('') : null;
             if (options.onDelta) {
@@ -22163,7 +22185,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 role: last.role || 'user',
                 content: [
                     { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } },
-                    { type: 'text', text: String(last.content || '') }
+                    ...(Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }])
                 ]
             };
             return out;

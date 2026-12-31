@@ -47,6 +47,8 @@ This repository ships the current Math Reader web app as an Android APK. BOOX/E 
 5. **Supabase** 和 **Mathpix** 位于 Other Services，仅在你确实使用对应服务时填写。
 6. 保存后先用一个普通 AI 对话验证配置，再测试图片识别、录音或 PDF 任务。
 
+OpenAI / DeepSeek / Claude 渠道的地址可填基础路径（如 `/v1`）或完整接口路径，应用会补全对应的 `/chat/completions` 或 `/messages`；Claude 的普通对话、图片和 PDF 统一使用 Messages API。通过 OpenAI 兼容中转调用 Claude 模型时，可选择 OpenAI 渠道并保留原模型名。
+
 **Vertex Agent** 位于 Gemini 下方，默认地址为 `https://aiplatform.googleapis.com/v1/publishers/google`，模型名可填写 `gemini-3.7-flash`。选择该渠道后使用 Google Cloud API Key；模型列表接口需要 OAuth，因此模型名需手动填写。基础地址与完整 `generateContent` / `streamGenerateContent` 地址都可使用，应用会统一处理模型路径。
 
 Vertex 会直接发送完整 PDF 和压缩音频，不使用 AI Studio Files API，也不会为了文件大小而丢弃附件或只提取文字。标准 Gemini 3 及更新模型支持每个附件最高 256 MB；旧模型 PDF 保留 50 MiB 上限，旧音频模型采用 18 MiB 的保守直传范围。超过对应上限会提示缩小页码范围或压缩文件；模型的上下文限制仍然适用。AI Studio 超过 18 MiB 的附件继续通过 Files API 上传。[Google 附件限制说明](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference)。
@@ -61,7 +63,7 @@ Vertex 会直接发送完整 PDF 和压缩音频，不使用 AI Studio Files API
 
 - OpenAI 兼容接口的 `reasoning_content`（DeepSeek 的 `deepseek-reasoner` 等）或 `reasoning` 字段（OpenRouter 等）；正文开头的 `<think>…</think>` 也按思考内容显示，不计入正文。
 - Gemini 2.5 及以后的模型：流式请求时要回思考摘要（`includeThoughts`）。
-- Claude 默认开启思考的模型（Opus / Sonnet / Haiku 5 及以后、Fable）：流式请求时要回思考摘要（`display: summarized`）。Claude 只在带 PDF 的请求（讲义生成、PDF 阅读页对话）走原生接口。
+- Claude 默认开启思考的模型（Opus / Sonnet / Haiku 5 及以后、Fable）：流式请求时要回思考摘要（`display: summarized`）。Claude 渠道统一走原生接口。
 
 要回思考摘要只决定返回与否，模型思考多少、计费都不变；不思考的模型（如 `deepseek-chat`）照常只显示正文。中转服务或较早的模型不接受思考参数时，应用去掉该参数自动重试。OpenAI 官方 Chat Completions 接口不返回推理内容，因此不显示思考过程。
 
@@ -262,6 +264,8 @@ Open **Settings → API Setting**:
 5. Supabase and Mathpix are optional services; leave them empty unless your workflow needs them.
 6. Save the settings, test a text chat, and then test any image, audio, or PDF workflow you plan to use.
 
+OpenAI, DeepSeek, and Claude accept either a base URL such as `/v1` or a complete endpoint. The app adds `/chat/completions` or `/messages` as appropriate. Claude text, image, and PDF requests all use the Messages API. To call a Claude model through an OpenAI-compatible relay, select OpenAI and keep the relay's original model name.
+
 **Vertex Agent**, immediately below Gemini, defaults to `https://aiplatform.googleapis.com/v1/publishers/google`. Use a Google Cloud API key and enter a model such as `gemini-3.7-flash` manually; listing models requires OAuth. Base URLs and complete generation URLs are both accepted. Vertex sends complete PDF and compressed audio attachments inline instead of using the AI Studio Files API. Standard Gemini 3+ models allow 256 MB per attachment; legacy models use a 50 MiB PDF limit and a conservative 18 MiB audio limit. Larger files produce an actionable error without dropping the attachment or reducing it to extracted text. Model context limits still apply. AI Studio continues to upload attachments above 18 MiB with its Files API. [Google attachment limits](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference).
 
 **Settings → AI Feature Assignment** is collapsed into a single **All AI features** row showing the number of features and how many use each API (an API that no feature uses is not listed). Expand it to list every AI feature in collapsible groups (Class, Library, Reader, Lectures & abstracts, Notes, Review, Exercises, Wrong questions). Each feature, including generate, regenerate, and retry actions separately, can use the primary, secondary, or backup API, and **Use for the whole group** sets a whole group at once. Everything uses the primary API by default, and a feature assigned to an unconfigured API falls back to the primary API.
@@ -274,7 +278,7 @@ When the model returns its thinking, the stream shows it as well: before the ans
 
 - `reasoning_content` (DeepSeek `deepseek-reasoner` and others) or `reasoning` (OpenRouter and others) in OpenAI-compatible streams; a leading `<think>…</think>` block in the text is also shown as thinking and kept out of the answer.
 - Gemini 2.5 and later: streaming requests ask for thought summaries (`includeThoughts`).
-- Claude models that think by default (Opus / Sonnet / Haiku 5 and later, Fable): streaming requests ask for summarized thinking (`display: summarized`). Claude uses its native API only for requests with a PDF (lecture generation, chats on a PDF page).
+- Claude models that think by default (Opus / Sonnet / Haiku 5 and later, Fable): streaming requests ask for summarized thinking (`display: summarized`). The Claude provider always uses its native API.
 
 Asking for thought summaries only controls whether the thinking is returned; it does not change how much the model thinks or what it costs. Models that do not think (such as `deepseek-chat`) show only the answer as before. If a relay or an older model rejects the thinking parameter, the app retries without it. The official OpenAI Chat Completions API does not return reasoning text, so no thinking is shown there.
 
