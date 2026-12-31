@@ -149,6 +149,142 @@ test('a light drag to the next letter is not drawn', () => {
     assert.deepEqual(strokes, letters);
 });
 
+// n、u 在转弯处折回，压力常一下变轻：这一笔峰值 0.6，变轻到 0.1，不到峰值的 25%
+const HEAVY = { pressure: 0.6 }, LIGHT = { pressure: 0.1 };
+
+test('a light turn in n stays one stroke', () => {
+    // 竖往下写，到底变轻折回，沿原路往上，拱过去再往下
+    const s = setup();
+    const n = [[10, 10, HEAVY], [10, 20, HEAVY], [10, 30, HEAVY], [10, 32, LIGHT], [11, 33, LIGHT], [12, 31, LIGHT],
+        [12, 27, { pressure: 0.3 }], [13, 18, { pressure: 0.3 }], [20, 12, HEAVY], [26, 20, HEAVY]];
+    n.forEach(([x, y, init], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, init));
+    s.send('pointerup', 26, 20, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [n.map(([x, y]) => [x, y])]);
+});
+
+test('a light turn in u merged into one event stays one stroke', () => {
+    // u 的右上角：往上写到顶变轻，折回往下；这些采样点合并在同一个事件里
+    const s = setup();
+    let time = 100;
+    const u = [[30, 22, 0.6], [30, 14, 0.6], [30, 12, 0.1], [31, 11, 0.1], [31, 14, 0.5], [31, 22, 0.6]];
+    const samples = u.map(([x, y, pressure]) => ({ pointerId: 5, buttons: 1, pressure, timeStamp: ++time, clientX: x, clientY: y }));
+    s.send('pointerdown', 30, 30, { ...HEAVY, timeStamp: 100 });
+    s.send('pointermove', 31, 22, { ...HEAVY, timeStamp: time, getCoalescedEvents: () => samples });
+    s.send('pointerup', 31, 22, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[30, 30], ...u.map(([x, y]) => [x, y])]]);
+});
+
+test('a light tail that ends a stroke is still not drawn', () => {
+    const s = setup();
+    s.send('pointerdown', 10, 10, HEAVY);
+    s.send('pointermove', 10, 20, HEAVY);
+    s.send('pointermove', 10, 22, LIGHT);
+    s.send('pointermove', 10, 23, LIGHT);
+    s.send('pointerup', 10, 23, MOUSE_HOVER);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]]]);
+    assert.equal(s.writing(), false);
+});
+
+test('the dot of an i is never joined to its stem', () => {
+    const stem = [[10, 20], [10, 26], [10, 32]];
+    const writeStem = s => stem.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, HEAVY));
+    const finish = (s, x, y, init = {}) => s.send('pointerup', x, y, { ...MOUSE_HOVER, ...init });
+
+    // 竖写完，笔贴着屏幕轻轻移到点上：离开竖的末端 4 像素就断开，路上的点也不画
+    let s = setup();
+    writeStem(s);
+    for (const y of [29, 24, 18]) s.send('pointermove', 10, y, LIGHT);
+    s.send('pointermove', 10, 14, HEAVY);
+    finish(s, 10, 14);
+    assert.deepEqual(s.strokes, [stem, [[10, 14]]]);
+
+    // 从下往上写的小号 i（下标）：竖的上端离点只有 5 像素
+    s = setup();
+    const up = [[40, 30], [40, 26], [40, 22]];
+    up.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, HEAVY));
+    s.send('pointermove', 40, 19, LIGHT);
+    s.send('pointermove', 40, 17, HEAVY);
+    finish(s, 40, 17);
+    assert.deepEqual(s.strokes, [up, [[40, 17]]]);
+
+    // 变轻后压力归零（笔离开屏幕），点就落在竖的末端旁边
+    s = setup();
+    writeStem(s);
+    s.send('pointermove', 10, 30, LIGHT);
+    s.send('pointermove', 10, 29, TOUCH_HOVER);
+    s.send('pointermove', 10, 29, HEAVY);
+    finish(s, 10, 29);
+    assert.deepEqual(s.strokes, [stem, [[10, 29]]]);
+
+    // 变轻后抬笔事件丢失，点作为新的接触落下
+    s = setup();
+    writeStem(s);
+    s.send('pointermove', 10, 31, LIGHT);
+    s.send('pointerdown', 10, 30, { ...HEAVY, pointerId: 6 });
+    finish(s, 10, 30, { pointerId: 6 });
+    assert.deepEqual(s.strokes, [stem, [[10, 30]]]);
+});
+
+test('the dot of an i written before its stem is never joined to it', () => {
+    // 先点点，再在点下方 3 像素处起笔写竖；点与竖之间是一个压力为 0、0.02 或 0.1 的采样（抬笔事件丢失）
+    const dot = [[10, 10], [11, 11]];
+    const stem = [[11, 14], [11, 20], [11, 26], [11, 32]];
+    for (const pressure of [0, 0.02, 0.1]) {
+        let s = setup();
+        s.send('pointerdown', 10, 10, HEAVY);
+        s.send('pointermove', 11, 11, HEAVY);
+        s.send('pointermove', 11, 12, { pressure });
+        stem.forEach(([x, y]) => s.send('pointermove', x, y, HEAVY));
+        s.send('pointerup', 11, 32, MOUSE_HOVER);
+        assert.deepEqual(s.strokes, [dot, stem], `separate events, pressure ${pressure}`);
+
+        // Safari 把点的末尾、这个采样和竖的开头合并进同一个事件
+        s = setup();
+        let time = 100;
+        const sample = (x, y, p) => ({ pointerId: 5, buttons: 1, pressure: p, timeStamp: ++time, clientX: x, clientY: y });
+        const samples = [sample(11, 11, 0.6), sample(11, 12, pressure), ...stem.map(([x, y]) => sample(x, y, 0.6))];
+        s.send('pointerdown', 10, 10, { ...HEAVY, timeStamp: 100 });
+        s.send('pointermove', 11, 32, { ...HEAVY, timeStamp: time, getCoalescedEvents: () => samples });
+        s.send('pointerup', 11, 32, MOUSE_HOVER);
+        assert.deepEqual(s.strokes, [dot, stem], `merged event, pressure ${pressure}`);
+    }
+});
+
+// s：从右上起笔，往左绕过顶部到中间，再往右绕过底部收到左下；相邻采样点相距约 1.6 像素
+function writeS(s, pressureAt) {
+    const arc = (cy, from, to, step) => {
+        const points = [];
+        for (let a = from; step > 0 ? a <= to : a >= to; a += step) {
+            const r = a * Math.PI / 180;
+            points.push([Math.round((20 + 6 * Math.cos(r)) * 100) / 100, Math.round((cy + 6 * Math.sin(r)) * 100) / 100]);
+        }
+        return points;
+    };
+    const points = [...arc(14, -30, -270, -15), ...arc(26, -75, 150, 15)];
+    points.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, { pressure: pressureAt(i) }));
+    s.send('pointerup', ...points[points.length - 1], MOUSE_HOVER);
+    return points;
+}
+
+test('an s with ordinary changes in pressure is one stroke', () => {
+    const s = setup();
+    const points = writeS(s, i => 0.4 + 0.15 * Math.sin(i / 3));
+    assert.deepEqual(s.strokes, [points]);
+});
+
+test('an s that goes light for a moment on its upper curve is one stroke', () => {
+    const s = setup();
+    const points = writeS(s, i => i === 10 ? 0.1 : 0.5);
+    assert.deepEqual(s.strokes, [points]);
+});
+
+test('an s that stays light for more than 4 px is still split there', () => {
+    // 与 i 的点同一条界线：变轻后走出 4 像素就当作抬笔
+    const s = setup();
+    const points = writeS(s, i => i >= 10 && i <= 12 ? 0.1 : 0.5);
+    assert.deepEqual(s.strokes, [points.slice(0, 10), points.slice(13)]);
+});
+
 test('strokes merged into one event are split where the pen lifted', () => {
     for (const pressure of [0, 0.02]) {
         const s = setup();
@@ -212,15 +348,15 @@ test('fast writing does not widen the gap that may be joined', () => {
 function writeFastAndLight(s) {
     s.send('pointerdown', 10, 10);
     s.send('pointermove', 10, 40);                        // 快写：两个采样点相距 30 像素
-    s.send('pointermove', 10, 44, { pressure: 0.05 });    // 轻写：压力只有峰值的八分之一
-    s.send('pointermove', 10, 48);
-    s.send('pointerup', 10, 48, MOUSE_HOVER);
+    s.send('pointermove', 10, 46, { pressure: 0.05 });    // 轻轻带过：压力只有峰值的八分之一，离上一点 6 像素
+    s.send('pointermove', 10, 50);
+    s.send('pointerup', 10, 50, MOUSE_HOVER);
 }
 
 test('1st-gen handling leaves every pen event as it was before the hover filter', async () => {
     const s = setup({ model: 'gen1' });
     writeFastAndLight(s);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 40], [10, 44], [10, 48]]]);
+    assert.deepEqual(s.strokes, [[[10, 10], [10, 40], [10, 46], [10, 50]]]);
     s.send('pointerover', 0, 0, MOUSE_HOVER);
     assert.equal(s.hoverSeen(), 1, 'Boundary events reach the canvas, as they did before');
     await wait(60);
@@ -230,7 +366,7 @@ test('1st-gen handling leaves every pen event as it was before the hover filter'
 test('Pro handling splits the same stroke', () => {
     const s = setup({ model: 'pro' });
     writeFastAndLight(s);
-    assert.deepEqual(s.strokes, [[[10, 10]], [[10, 40]], [[10, 48]]]);
+    assert.deepEqual(s.strokes, [[[10, 10]], [[10, 40]], [[10, 50]]]);
 });
 
 test('1st-gen handling keeps every coalesced sample', () => {
@@ -266,7 +402,7 @@ test('auto-detect handles a pen as 1st gen until it hovers, then as Pro, and rem
     assert.equal(s.hoverSeen(), 0, 'The hover that gave the pen away is filtered too');
 
     writeFastAndLight(s);
-    assert.deepEqual(s.strokes.slice(1), [[[10, 10]], [[10, 40]], [[10, 48]]]);
+    assert.deepEqual(s.strokes.slice(1), [[[10, 10]], [[10, 40]], [[10, 50]]]);
 });
 
 test('a hover remembered on this device means Pro handling from the first stroke', () => {
