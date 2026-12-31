@@ -34874,6 +34874,26 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 return true;
             } catch (e) { return false; }
         }
+        // 每本笔记的缩放只记在本机（各设备屏幕大小不同，不同步）；没单独缩放过的笔记本沿用最近一次的缩放
+        const NB_LAST_ZOOM_KEY = 'mathReaderNotebookLastZoom';
+        function nbLocalZoomKey(notebookId) {
+            return 'mathReaderNotebookZoom_' + notebookId;
+        }
+        function nbClampZoom(zoom) { return Math.max(0.5, Math.min(2, zoom)); }
+        function nbRememberZoom(notebookId, zoom) {
+            if (!notebookId) return;
+            try {
+                localStorage.setItem(nbLocalZoomKey(notebookId), String(zoom));
+                localStorage.setItem(NB_LAST_ZOOM_KEY, String(zoom));
+            } catch (e) { console.warn('[nb] 保存缩放失败:', e); }
+        }
+        function nbRestoreZoom(notebookId) {
+            try {
+                const zoom = Number(localStorage.getItem(nbLocalZoomKey(notebookId))) ||
+                    Number(localStorage.getItem(NB_LAST_ZOOM_KEY));
+                return zoom > 0 ? nbClampZoom(zoom) : 1;
+            } catch (e) { return 1; }
+        }
         function nbResolveOpeningPageIndex(nb, requestedIndex) {
             const pages = (nb && nb.pages) || [];
             const lastIndex = Math.max(0, pages.length - 1);
@@ -35096,7 +35116,10 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             appData.notebooks.items = d.items;
             // 该笔记本的复习计划一并移除
             appData.notebooks.reviews = d.reviews.filter(r => r.notebookId !== nbId);
-            try { localStorage.removeItem(nbLocalPositionKey(nbId)); } catch (e) {}
+            try {
+                localStorage.removeItem(nbLocalPositionKey(nbId));
+                localStorage.removeItem(nbLocalZoomKey(nbId));
+            } catch (e) {}
             saveData();
             nbSyncNotebookEvent('notebook_metadata_update', nbId);
             renderNotebooksPage();
@@ -35191,7 +35214,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const positionChanged = !!openingPage && nb.lastOpenedPageId !== openingPage.id;
             nbState.notebookId = id;
             nbState.pageIndex = openingIndex;
-            nbState.zoom = 1;
+            nbState.zoom = nbRestoreZoom(id);
             nbState.undoStack = [];
             nbState.redoStack = [];
             nbState.selection = null;
@@ -36810,7 +36833,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         }
         function nbZoomBy(d) { nbZoomSet(Math.round(nbState.zoom * 100) + d); }
         function nbZoomSet(pct) {
-            nbState.zoom = Math.max(0.5, Math.min(2, pct / 100));
+            nbState.zoom = nbClampZoom(pct / 100);
+            nbRememberZoom(nbState.notebookId, nbState.zoom);
             const l = document.getElementById('nbZoomLabel');
             if (l) l.textContent = Math.round(nbState.zoom * 100) + '%';
             nbLayout();
