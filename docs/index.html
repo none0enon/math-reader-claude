@@ -14767,7 +14767,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 回车发送 / 点击别处关闭
         document.addEventListener('keydown', (e) => {
             const menu = document.getElementById('readerSelectionMenu');
-            if (e.key === 'Enter' && menu && menu.classList.contains('show')) {
+            if (e.key === 'Enter' && !isImeEnter(e) && menu && menu.classList.contains('show')) {
                 e.preventDefault();
                 askAIAboutReaderSelection();
             }
@@ -24706,6 +24706,25 @@ ${i18n('prompt_lecture_gen')}`;
             await openReaderChat(target);
         }
 
+        // ==================== 划线问 AI 的输入框（讲义、习题、阅读页套索共用） ====================
+        // macOS 电脑上，脚本聚焦输入框后系统输入法不会马上切到这个输入框，要等下一次键盘或鼠标操作
+        // （Chrome 会主动通知系统，Safari 不会）。划完线直接用拼音打字，第一下按键就被输入法吞掉：
+        // “xiangxi”变成“iangxi”。点一下输入框再打字则正常，所以 Mac 上不自动聚焦，由用户点进去；
+        // iPad 等触屏设备照旧自动聚焦。
+        function autoFocusLosesFirstImeKey() {
+            return /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
+        }
+
+        function focusSelectionAskInput(inp) {
+            if (!autoFocusLosesFirstImeKey()) setTimeout(() => inp.focus(), 50);
+        }
+
+        // 输入法组字时按回车是选词或让字母上屏，不是发送。Safari 先结束组字再派发这次回车的 keydown，
+        // 这时 isComposing 已是 false，只能靠 keyCode 229 认出来。
+        function isImeEnter(e) {
+            return e.isComposing || e.keyCode === 229;
+        }
+
         // ==================== 讲义选择询问AI ====================
         let lectureSelectedText = '';
         let lectureSelectionRange = null;
@@ -24813,13 +24832,13 @@ ${i18n('prompt_lecture_gen')}`;
             const inp = document.getElementById('lectureAskInput');
             if (inp) {
                 inp.value = '';
-                setTimeout(() => inp.focus(), 50);
+                focusSelectionAskInput(inp);
             }
         }
 
         // 回车键发送
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && document.getElementById('lectureSelectionMenu').classList.contains('show')) {
+            if (e.key === 'Enter' && !isImeEnter(e) && document.getElementById('lectureSelectionMenu').classList.contains('show')) {
                 e.preventDefault();
                 askAIAboutSelection();
             }
@@ -24980,7 +24999,7 @@ ${i18n('prompt_lecture_gen')}`;
             const inp = document.getElementById('exerciseAskInput');
             if (inp) {
                 inp.value = '';
-                setTimeout(() => inp.focus(), 50);
+                focusSelectionAskInput(inp);
             }
         }
 
@@ -25006,7 +25025,7 @@ ${i18n('prompt_lecture_gen')}`;
 
         // 回车发送
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && document.getElementById('exerciseSelectionMenu').classList.contains('show')) {
+            if (e.key === 'Enter' && !isImeEnter(e) && document.getElementById('exerciseSelectionMenu').classList.contains('show')) {
                 e.preventDefault();
                 askAIAboutExerciseSelection();
             }
