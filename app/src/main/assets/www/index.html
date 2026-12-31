@@ -4996,7 +4996,8 @@
             box-sizing: border-box;
         }
         .nb-swatch { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
-        .nb-swatch.active { border-color: var(--accent); }
+        /* 选中环画在色块外侧并留一圈底色，黑色或与主题色相同的色块选中后也看得出来 */
+        .nb-swatch.active { box-shadow: 0 0 0 2px var(--bg-primary), 0 0 0 4px var(--accent); }
         .nb-width-chip { border: 1px solid var(--border-color, rgba(0,0,0,0.15)); background: var(--bg-primary); color: var(--text-primary); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
         .nb-width-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
@@ -34823,7 +34824,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         const NB_PAGE_W = 1000;              // 页面逻辑宽度（对应 A4 210mm）
         const NB_PAGE_H = 1414;              // 页面逻辑高度
         const NB_MM = NB_PAGE_W / 210;       // 每毫米逻辑单位
-        const NB_COLORS = ['#111111', '#555555', '#a3a3a3'];   // 黑 / 深灰 / 浅灰
+        const NB_COLORS = ['#111111', '#555555', '#a3a3a3', '#2563eb', '#dc2626', '#16a34a'];   // 黑 / 深灰 / 浅灰 / 蓝 / 红 / 绿
         const NB_PEN_MMS = [0.3, 0.5, 0.8, 1.2, 2.0];
         const NB_HL_MMS = [2, 4, 6];
         const NB_TEMPLATES = {
