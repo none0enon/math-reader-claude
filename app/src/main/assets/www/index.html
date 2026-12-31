@@ -9565,6 +9565,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 只连确定连续接触屏幕的点，拿不准就断开；不按时间判断。
         const PEN_WEAK_RATIO = 0.25;   // 压力不到这一笔峰值的这个比例：笔尖已离开或只是带过，不落墨
         const PEN_MAX_GAP_PX = 10;   // 两点相距超过这个距离一律不连，与书写速度无关
+        const PEN_LIGHT_TURN_PX = 4;   // 压力变轻后在这个距离内重新压实才接着写（n、u 的转折处）
 
         // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
         function inkBlockPenGestures(canvas) {
@@ -9575,7 +9576,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted }
+            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted, held（变轻后暂不落墨的点）, x0, y0（起点）, reach（离起点最远） }
             let relaying = false;   // 正在补发的事件不再经过过滤
 
             const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
@@ -9594,26 +9595,43 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 }
             };
             const lift = () => {
+                contact.held = [];   // 变轻后没再压实的点不画
                 if (contact.lifted) return;
                 contact.lifted = true;
                 relay('pointerup', contact, 0, 0);
             };
 
             // 没有压感的笔 peak 始终为 0
-            const offScreen = (p, peak) => !p.buttons || (peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO));
-            // 逐个采样点决定：离开屏幕、另起一笔，还是接着写
+            const touching = (p, peak) => p.buttons && !(peak > 0 && !(p.pressure > 0));
+            const weak = (p, peak) => peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO);
+            // 逐个采样点决定：离开屏幕、先不落墨、另起一笔，还是接着写。
+            // 压力变轻先不下结论：n、u 在转弯处折回，压力常会一下变轻，笔却没离开屏幕。这一笔已离开起点
+            // PEN_MAX_GAP_PX 以上，变轻的点都在变轻处 PEN_LIGHT_TURN_PX 以内、并在这个范围里重新压实，才补上这些点接着写；
+            // 其余照旧按离开屏幕断开：点还没写开就变轻（i 的点），变轻时走出这个范围（i 从竖的末端移到点），
+            // 没压实就抬笔，压力为 0、悬停或再次落笔
             const classify = e => {
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
                 list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
-                let { x, y, peak, lifted } = contact;
+                let { x, y, peak, lifted, x0, y0, reach } = contact;
+                let held = contact.held.length > 0;
                 return (list.length ? list : [e]).map(p => {
-                    if (offScreen(p, peak)) { lifted = true; return { p, off: true }; }
-                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > PEN_MAX_GAP_PX;
-                    if (fresh) peak = 0;
+                    const distance = Math.hypot(p.clientX - x, p.clientY - y);
+                    const strayed = distance > PEN_LIGHT_TURN_PX;
+                    const dot = reach <= PEN_MAX_GAP_PX;   // 这一笔离起点最远还不到 10 像素
+                    if (!touching(p, peak) || (weak(p, peak) && (lifted || strayed || dot))) {
+                        lifted = true; held = false;
+                        return { p, off: true };
+                    }
+                    if (weak(p, peak)) { held = true; return { p, hold: true }; }
+                    const fresh = lifted || distance > PEN_MAX_GAP_PX || (held && strayed);
+                    const resume = held && !fresh;
+                    held = false;
+                    if (fresh) { peak = 0; x0 = p.clientX; y0 = p.clientY; reach = 0; }
                     peak = Math.max(peak, p.pressure);
+                    reach = Math.max(reach, Math.hypot(p.clientX - x0, p.clientY - y0));
                     x = p.clientX; y = p.clientY; lifted = false;
-                    return { p, fresh, state: { x, y, time: p.timeStamp, peak } };
+                    return { p, fresh, resume, state: { x, y, time: p.timeStamp, peak, x0, y0, reach } };
                 });
             };
 
@@ -9630,7 +9648,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    peak: e.pressure, lifted: false
+                    peak: e.pressure, lifted: false, held: [], x0: e.clientX, y0: e.clientY, reach: 0
                 };
             };
             const onMove = e => {
@@ -9642,18 +9660,25 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     return;
                 }
                 const items = classify(e);
-                const whole = items.every(item => !item.off && !item.fresh);
+                const whole = !contact.held.length && items.every(item => !item.off && !item.hold && !item.fresh);
                 if (!whole) e.stopImmediatePropagation();
                 if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
-                for (const { p, off, fresh, state } of items) {
+                for (const { p, off, hold, fresh, resume, state } of items) {
                     if (off) { lift(); continue; }
+                    if (hold) {
+                        contact.held.push({ x: p.clientX, y: p.clientY, time: p.timeStamp, buttons: p.buttons, pressure: p.pressure });
+                        continue;
+                    }
                     if (fresh) { lift(); contact.target = e.target; }
+                    if (resume) for (const q of contact.held) relay('pointermove', { ...contact, ...q }, q.buttons, q.pressure);
+                    contact.held = [];
                     Object.assign(contact, state, { lifted: false });
                     if (!whole) relay(fresh ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
                 }
             };
             const onEnd = e => {
                 if (relaying || !contact || e.pointerId !== contact.id) return;
+                if (contact.held.length) lift();   // 变轻后没再压实就抬笔：在变轻处收笔，与之前相同
                 contact = null;
             };
             const onBoundary = e => {
