@@ -35133,6 +35133,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             shapeType: 'rect',
             zoom: 1,
             fitScale: 1,
+            layoutWidth: 0,         // 上次排版时画布区的宽度
             undoStack: [],
             redoStack: [],
             selection: null,        // { ids:[], bbox:{x0,y0,x1,y1} }
@@ -35333,6 +35334,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             const availW = wrap.clientWidth, availH = wrap.clientHeight;
             if (availW <= 0 || availH <= 0) return;
             nbState.fitScale = availW / NB_PAGE_W;
+            nbState.layoutWidth = wrap.offsetWidth;
             const s = nbDisplayScale();
             const cssW = Math.round(NB_PAGE_W * s), cssH = Math.round(NB_PAGE_H * s);
             const box = document.getElementById('nbPageBox');
@@ -35346,9 +35348,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             bg.style.width = cssW + 'px';
             bg.style.height = cssH + 'px';
             nbFitInk();
-            inkWatchViewport(wrap, () => {
-                if (document.getElementById('nbEditor').classList.contains('show') && nbFitInk()) nbRedraw();
-            });
+            inkWatchViewport(wrap, nbSyncLayout);
             const tl = document.getElementById('nbTextLayer');
             tl.style.width = NB_PAGE_W + 'px';
             tl.style.height = NB_PAGE_H + 'px';
@@ -35358,6 +35358,16 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             window.__nbNativeWidth = Math.max(1, Math.min(14, brush.mm * NB_MM * s));
             nbDrawBg();
             nbRedraw();
+        }
+
+        // 纸张大小是排版时按画布区宽度算定的。不能只靠 resize 事件更新：iPad 切后台时系统会按另一个方向量一次尺寸，
+        // 回来后不一定补发 resize；编辑文本框时的 resize 又会被跳过。纸就会停在错误的大小，而缩放仍显示 100%。
+        // 所以直接对照实际宽度，不一致就重排。用 offsetWidth：滚动条出现或消失不会引起反复重排。
+        function nbSyncLayout() {
+            const wrap = document.getElementById('nbCanvasWrap');
+            if (!wrap || !document.getElementById('nbEditor').classList.contains('show')) return;
+            if (wrap.offsetWidth !== nbState.layoutWidth) nbLayout();
+            else if (nbFitInk()) nbRedraw();
         }
 
         // 笔迹层与覆盖层按屏幕分辨率显示；放大后整页放不下时只覆盖可见区域，滚动时跟着移动
@@ -38413,8 +38423,11 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     if (document.visibilityState === 'hidden') {
                         nbSaveQuizDraftToReview(true);
                         nbSavePageNow();
+                    } else {
+                        requestAnimationFrame(nbSyncLayout);
                     }
                 });
+                window.addEventListener('pageshow', () => requestAnimationFrame(nbSyncLayout));
                 window.addEventListener('beforeunload', () => { nbSaveQuizDraftToReview(true); nbSavePageNow(); });
                 // 每小时刷新一次逾期状态
                 setInterval(() => {
