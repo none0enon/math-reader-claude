@@ -4558,6 +4558,11 @@
         .lecture-ask-input:focus {
             border-color: var(--accent);
         }
+        /* 划线期间暂时可编辑（只为让 Mac 输入法提前切好），外观不变 */
+        .selection-ime-bridge {
+            outline: none;
+            caret-color: transparent;
+        }
 
         .lecture-ask-send-btn {
             width: 32px;
@@ -24707,16 +24712,53 @@ ${i18n('prompt_lecture_gen')}`;
         }
 
         // ==================== 划线问 AI 的输入框（讲义、习题、阅读页套索共用） ====================
-        // macOS 电脑上，脚本聚焦输入框后系统输入法不会马上切到这个输入框，要等下一次键盘或鼠标操作
-        // （Chrome 会主动通知系统，Safari 不会）。划完线直接用拼音打字，第一下按键就被输入法吞掉：
-        // “xiangxi”变成“iangxi”。点一下输入框再打字则正常，所以 Mac 上不自动聚焦，由用户点进去；
-        // iPad 等触屏设备照旧自动聚焦。
-        function autoFocusLosesFirstImeKey() {
+        // macOS 只在处理完键盘、鼠标事件后才把系统输入法切到当前获得焦点的地方。划完线后由脚本把光标放进
+        // 输入框，之后没有鼠标事件，第一下按键先被拿去切换输入法，那个字母就丢了：拼音“xiangxi”变成“iangxi”。
+        // Chrome 普通标签页会在光标移动后主动通知系统，Chrome PWA（窗口在单独的进程里）和 Safari 不会。
+        // 办法：Mac 上按下鼠标划线时，让这块区域暂时可编辑，松开鼠标时输入法就已经切好；光标移进输入框
+        // 不用再切，第一下按键照常组字。可编辑期间拦下一切修改、不显示光标，光标移进输入框后马上恢复只读。
+        // iPad 等触屏设备不需要这样做，也避免弹出键盘。
+        function selectionNeedsImeBridge() {
             return /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
         }
 
-        function focusSelectionAskInput(inp) {
-            if (!autoFocusLosesFirstImeKey()) setTimeout(() => inp.focus(), 50);
+        function bindSelectionImeBridge(area, skip) {
+            if (!area || area._imeBridgeBound || !selectionNeedsImeBridge()) return;
+            area._imeBridgeBound = true;
+            area.spellcheck = false;
+            area.addEventListener('mousedown', e => {
+                // 点链接、按钮、输入框照旧：可编辑区域里的链接点了不会打开
+                if (e.button !== 0 || (skip && skip())
+                    || e.target.closest?.('a[href], button, input, textarea, select, summary, label')) return;
+                const token = area._imeBridgeToken = (area._imeBridgeToken || 0) + 1;
+                if (!area.classList.contains('selection-ime-bridge')) {
+                    area.classList.add('selection-ime-bridge');
+                    area.contentEditable = 'true';
+                }
+                // 拖到区域外面才松开时划线处理不会收尾，这里兜底；期间又按下了（双击）就交给那一次
+                document.addEventListener('mouseup', () => setTimeout(() => {
+                    if (area._imeBridgeToken === token) endSelectionImeBridge(area);
+                }, 300), { once: true, capture: true });
+            });
+            // 可编辑只是为了切输入法，不许改动内容
+            ['beforeinput', 'drop', 'paste', 'cut'].forEach(type => area.addEventListener(type, e => {
+                if (area.classList.contains('selection-ime-bridge')) e.preventDefault();
+            }));
+            area.addEventListener('blur', () => endSelectionImeBridge(area));
+        }
+
+        function endSelectionImeBridge(area) {
+            if (!area || !area.classList.contains('selection-ime-bridge')) return;
+            area.classList.remove('selection-ime-bridge');
+            area.removeAttribute('contenteditable');
+        }
+
+        // 光标先进输入框再恢复只读，中间不留输入法要重新切换的空档
+        function focusSelectionAskInput(inp, area) {
+            setTimeout(() => {
+                inp.focus();
+                endSelectionImeBridge(area);
+            }, 50);
         }
 
         // 输入法组字时按回车是选词或让字母上屏，不是发送。Safari 先结束组字再派发这次回车的 keydown，
@@ -24739,6 +24781,7 @@ ${i18n('prompt_lecture_gen')}`;
                 content.addEventListener('mouseup', handleLectureSelection);
                 content.addEventListener('touchend', handleLectureSelection);
                 content.addEventListener('contextmenu', e => e.preventDefault());
+                bindSelectionImeBridge(content, () => lecturePenMode);
             }
 
             // overlay每次内容更新后需要重建（因为innerHTML会清除旧overlay）
@@ -24781,6 +24824,7 @@ ${i18n('prompt_lecture_gen')}`;
                     selection.removeAllRanges();
                 } else {
                     hideLectureSelectionMenu();
+                    endSelectionImeBridge(document.getElementById('lectureViewerContent'));
                 }
             }, 50);
         }
@@ -24832,7 +24876,7 @@ ${i18n('prompt_lecture_gen')}`;
             const inp = document.getElementById('lectureAskInput');
             if (inp) {
                 inp.value = '';
-                focusSelectionAskInput(inp);
+                focusSelectionAskInput(inp, document.getElementById('lectureViewerContent'));
             }
         }
 
@@ -24967,6 +25011,7 @@ ${i18n('prompt_lecture_gen')}`;
             qDiv._exSelBound = true;
             qDiv.addEventListener('mouseup', handleExerciseSelection);
             qDiv.addEventListener('touchend', handleExerciseSelection);
+            bindSelectionImeBridge(qDiv);
         }
 
         function handleExerciseSelection(e) {
@@ -24984,6 +25029,7 @@ ${i18n('prompt_lecture_gen')}`;
                     selection.removeAllRanges();
                 } else {
                     hideExerciseSelectionMenu();
+                    endSelectionImeBridge(document.getElementById('exerciseDoingQuestion'));
                 }
             }, 50);
         }
@@ -24999,7 +25045,7 @@ ${i18n('prompt_lecture_gen')}`;
             const inp = document.getElementById('exerciseAskInput');
             if (inp) {
                 inp.value = '';
-                focusSelectionAskInput(inp);
+                focusSelectionAskInput(inp, document.getElementById('exerciseDoingQuestion'));
             }
         }
 
