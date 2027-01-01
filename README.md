@@ -419,7 +419,7 @@ For unresolved problems, open an [Issue](https://github.com/none0enon/math-reade
 
 Gemini / Vertex 附件回归测试：`node --test tests/gemini-attachments.test.cjs`（Node.js 22+）。测试覆盖 20 MiB PDF 和音频、流式返回、AI Studio 上传兼容、超限错误及独立请求并发。设置 `MATH_READER_GEMINI_API_KEY` 后还可运行测试文件中可选的真实 Vertex 大 PDF 测试；该测试仅发送本地生成的合成 PDF。
 
-触控笔悬停回归测试：`node --test tests/pen-hover.test.cjs`。按 Pro 处理时，应用不读取触控笔的悬停位置，悬停轨迹不会连进笔迹；抬笔事件丢失时也会自动收笔；压力不低于这一笔峰值 12% 的轻写都接着画，h、β、s、g 轻的部分不会断笔；低于 12% 又离开笔迹才算抬笔，i 和 n、t 的横和竖、i 的点和竖不会连上。Safari 重复给出的采样点只处理一次。按 1 代处理时，触控笔事件原样交给各书写界面，与 #18 之前相同，快写、轻写不会断笔。“自动检测”在本机见过触控笔悬停后按 Pro 处理，否则按 1 代处理。
+触控笔悬停回归测试：`node --test tests/pen-hover.test.cjs`。按 Pro 处理时，应用不读取触控笔的悬停位置，悬停轨迹不会连进笔迹；抬笔事件丢失时也会自动收笔；压力不低于这一笔峰值 12% 的轻写都接着画，h、β、s、g 轻的部分不会断笔；低于 12% 又离开笔迹才算抬笔，i 和 n、t 的横和竖、i 的点和竖不会连上。低于 12% 时还会先看形状：s 的中段到下弯，n、h、m 起拱处，u 的顶部和底部，只是轻轻带过就仍算同一笔（n、h、m、u 不低于峰值 6%，s 不限）；走势不是这几种，或者一离开前一笔就变轻，照旧断开。Safari 重复给出的采样点只处理一次。按 1 代处理时，触控笔事件原样交给各书写界面，与 #18 之前相同，快写、轻写不会断笔。“自动检测”在本机见过触控笔悬停后按 Pro 处理，否则按 1 代处理。
 
 GitHub Actions 在同仓库 PR 和 `main` 更新后自动构建。默认分支的 `Sign APK` workflow 下载构建产物、核对包名和版本，并使用长期 CI 密钥签名。可在 **Actions → Sign APK → Artifacts** 获取 `math-reader-boox-1.0.2-ci.*`。
 
