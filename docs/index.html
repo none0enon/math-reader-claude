@@ -4944,7 +4944,7 @@
             background: var(--bg-primary); border: 2px solid var(--accent); border-radius: 3px;
             display: none; z-index: 6; touch-action: none;
         }
-        .nb-textbox.selected .nb-tb-corner { display: block; }
+        .nb-textbox.selected .nb-tb-corner, .nb-media-img.selected .nb-tb-corner { display: block; }
         .nb-tb-corner[data-c="tl"] { left: -8px; top: -8px; cursor: nwse-resize; }
         .nb-tb-corner[data-c="tr"] { right: -8px; top: -8px; cursor: nesw-resize; }
         .nb-tb-corner[data-c="bl"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
@@ -4954,6 +4954,7 @@
         .nb-media-img { position: absolute; border: 1.5px dashed transparent; border-radius: 4px; box-sizing: border-box; }
         .nb-media-img.selected { border-color: var(--accent); }
         .nb-media-img img { width: 100%; height: 100%; display: block; pointer-events: none; }
+        .nb-media-img .nb-tb-corner::after { content: ''; position: absolute; inset: -8px; }   /* 手柄看着小，按得到的范围大一圈 */
         .nb-media-audio {
             position: absolute; display: flex; align-items: center; gap: 6px;
             background: var(--bg-secondary); border-radius: 20px; padding: 6px 12px;
@@ -9718,7 +9719,8 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         function installPenHoverGate(win) {
             // 当前这次接触：{ id, target, x, y, time（最后落墨的点）, peak, lifted, x0, y0（起点）, reach（离起点最远）,
-            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, doubt（擦过后还在看形状的点）, last（处理过的最后一个采样） }
+            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, doubt（擦过后还在看形状的点）, last（处理过的最后一个采样）,
+            // dragging（在拖笔记页的文本框、图片或缩放手柄，不是写字） }
             let contact = null;
             let relaying = false;   // 正在补发的事件不再经过过滤
 
@@ -9862,6 +9864,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const q = { x: e.clientX, y: e.clientY, time: e.timeStamp, pressure: e.pressure };
                 contact = { id: e.pointerId, target: e.target, last: q };
                 open(contact, [], q);   // 原来的 pointerdown 直接放行，不用补发
+                contact.dragging = !!e.target.closest?.('#nbTextLayer');
             };
             const onMove = e => {
                 if (relaying || e.booxReplay || e.pointerType !== 'pen' || passThrough(e)) return;
@@ -9869,6 +9872,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     e.stopImmediatePropagation();
                     // 迟到的旧悬停事件，以及悬停结束时坐标为 (-1, -1) 的收尾事件，都不说明笔已抬起
                     if (contact && e.timeStamp > contact.time && (e.clientX >= 0 || e.clientY >= 0)) lift();
+                    return;
+                }
+                if (contact.dragging) {
+                    // 拖得快、压得轻都还是同一次拖动，不能断开；只拦下悬停的点
+                    if (touching(e, contact.peak)) Object.assign(contact, { x: e.clientX, y: e.clientY, time: e.timeStamp });
+                    else e.stopImmediatePropagation();
                     return;
                 }
                 const { c, ops, whole } = classify(e);
@@ -35299,6 +35308,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             bgImageCache: {},       // pageId -> HTMLImageElement
             openPanel: null,
             selectedTextId: null,
+            selectedMediaId: null,
             drawing: null           // 进行中的手势
         };
         window.__nbNativeSuspend = false;   // 为真时 boox-pen 挂起原生直渲染
@@ -35716,6 +35726,17 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 if (isAdd) c.media.push(op.m);
                 else c.media = c.media.filter(m => m.id !== op.m.id);
                 nbRenderTexts();
+            } else if (t === 'mxform') {
+                const m = c.media.find(m => m.id === op.id);
+                const from = reverse ? op.after : op.before, to = reverse ? op.before : op.after;
+                if (m) {
+                    // 位置按差值还原：缩放之后又拖动过的话，图片留在拖到的地方
+                    m.x = Math.round((m.x + to.x - from.x) * 100) / 100;
+                    m.y = Math.round((m.y + to.y - from.y) * 100) / 100;
+                    m.w = to.w;
+                    m.h = to.h;
+                    nbRenderTexts();
+                }
             }
             nbClearSelection();
             nbRedraw();
@@ -35748,7 +35769,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 document.getElementById('nbQuizModal')?.classList.contains('show') ||
                 document.getElementById('nbQuizFullscreen')?.classList.contains('show') ||
                 document.getElementById('readerChatModal')?.classList.contains('show');
-            window.__nbNativeSuspend = (nbState.tool !== 'pen') || !!overlayOpen || !!nbState.selectedTextId;
+            window.__nbNativeSuspend = (nbState.tool !== 'pen') || !!overlayOpen || !!nbState.selectedTextId || !!nbState.selectedMediaId;
         }
         function nbNativeRefresh() {
             try { window.__booxPen && window.__booxPen.refresh && window.__booxPen.refresh(); } catch (e) {}
@@ -35757,6 +35778,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             if (nbState.tool === tool && (tool === 'lasso' || tool === 'text')) tool = 'pen'; // 再点一次取消
             if (nbState.tool !== 'eraser') nbState.prevTool = nbState.tool;
             if (tool !== 'text') nbHideTextToolbar();
+            nbSelectMedia(null);
             nbState.tool = tool;
             if (tool !== 'lasso') nbClearSelection();
             nbUpdateNativeSuspend();
@@ -35888,6 +35910,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             // 沿用阅读器的 touch-action:none + 手指手动滚动，避免 Safari 抢走 Pencil。
             const wrap = document.getElementById('nbCanvasWrap');
             const fingers = e => Array.from(e.touches).filter(t => t.touchType !== 'stylus');
+            const fingerSpread = ts => Math.max(1, Math.hypot(ts[1].clientX - ts[0].clientX, ts[1].clientY - ts[0].clientY));
             const beginGesture = e => {
                 _nbTouchGesture = null;
                 // 原生 BOOX 端不启用手指导航；iPad 保留现有滚动。
@@ -35905,6 +35928,9 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     x: ts.reduce((n, t) => n + t.clientX, 0) / ts.length,
                     y: ts.reduce((n, t) => n + t.clientY, 0) / ts.length
                 };
+                // 双指中点落在图片上：可能是要缩放图片，也可能只是滚动，等手指动起来再定
+                const image = ts.length === 2 && nbImageAt(_nbTouchGesture);
+                if (image) _nbTouchGesture.pinch = { m: image, dist: fingerSpread(ts), op: null };
             };
             wrap.addEventListener('touchstart', beginGesture, { passive: true });
             wrap.addEventListener('touchmove', e => {
@@ -35914,6 +35940,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 if (ts.length !== gesture.count || ts.length !== e.touches.length) { _nbTouchGesture = null; return; }
                 const x = ts.reduce((n, t) => n + t.clientX, 0) / ts.length;
                 const y = ts.reduce((n, t) => n + t.clientY, 0) / ts.length;
+                if (gesture.pinch && nbPinchImage(gesture, x, y, fingerSpread(ts))) { e.preventDefault(); return; }
                 wrap.scrollLeft -= x - gesture.x;
                 wrap.scrollTop -= y - gesture.y;
                 _nbTouchGesture = { count: ts.length, x, y };
@@ -35964,6 +35991,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             nbHidePanel();
             nbHideOutline();
             nbHideTextToolbar();
+            nbSelectMedia(null);
             const p = nbEventPoint(e);
             const tool = nbState.tool;
             e.preventDefault();
@@ -35979,8 +36007,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     if (hit.kind === 'text') {
                         nbSelectTextBox(hit.obj.id);
                     } else {
-                        document.querySelectorAll('.nb-media-img.selected,.nb-media-audio.selected').forEach(x => x.classList.remove('selected'));
-                        document.querySelector(`#nbTextLayer [data-id="${hit.obj.id}"]`)?.classList.add('selected');
+                        nbSelectMedia(hit.obj.id);
                     }
                     nbState.drawing = { mode: 'boxdrag', kind: hit.kind, obj: hit.obj, before: { x: hit.obj.x, y: hit.obj.y }, last: p, moved: false };
                     nbNativeRefresh();   // 清掉原生层点按留下的墨点
@@ -36500,6 +36527,8 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             layer.innerHTML = '';
             for (const box of nbState.content.texts) layer.appendChild(nbBuildTextEl(box));
             for (const m of nbState.content.media) layer.appendChild(nbBuildMediaEl(m));
+            // 选中的图片已删除、撤销或换页时，一并取消选中
+            if (nbState.selectedMediaId && !nbState.content.media.some(m => m.id === nbState.selectedMediaId)) nbSelectMedia(null);
         }
 
         function nbBuildTextEl(box) {
@@ -36699,6 +36728,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
             nbHideTextToolbar();
         }
         function nbSelectTextBox(id) {
+            nbSelectMedia(null);
             nbState.selectedTextId = id;
             document.querySelectorAll('.nb-textbox').forEach(el => el.classList.toggle('selected', el.dataset.id === id));
             nbShowTextToolbar(id);
@@ -36752,6 +36782,108 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
         }
 
         // ==================== 媒体（图片 / 音频） ====================
+        const NB_IMAGE_MIN = 60;   // 图片长边最小值，再小就按不住了
+
+        function nbSelectMedia(id) {
+            if (id) nbHideTextToolbar();
+            nbState.selectedMediaId = id;
+            document.querySelectorAll('.nb-media-img,.nb-media-audio').forEach(el => el.classList.toggle('selected', el.dataset.id === id));
+            nbUpdateNativeSuspend();   // 与文本框相同：选中期间挂起原生笔，手柄才收得到事件
+        }
+        function nbImageBox(m) { return { x: m.x, y: m.y, w: m.w || 240, h: m.h || 180 }; }
+        function nbPlaceImage(m, box) {
+            Object.assign(m, box);
+            const el = document.querySelector(`.nb-media-img[data-id="${m.id}"]`);
+            if (!el) return;
+            el.style.left = m.x + 'px';
+            el.style.top = m.y + 'px';
+            el.style.width = m.w + 'px';
+            el.style.height = m.h + 'px';
+        }
+        // 等比缩放。from 是缩放前的位置和尺寸；缩放前在 anchor 处的那一点，缩放后落在 target 处
+        function nbScaledImageBox(from, k, anchor, target) {
+            const min = Math.min(1, NB_IMAGE_MIN / Math.max(from.w, from.h));
+            const max = Math.max(1, Math.min(NB_PAGE_W / from.w, NB_PAGE_H / from.h));
+            k = Math.max(min, Math.min(max, k));
+            const r = v => Math.round(v * 100) / 100;
+            return {
+                x: r(target[0] - (anchor[0] - from.x) * k),
+                y: r(target[1] - (anchor[1] - from.y) * k),
+                w: r(from.w * k),
+                h: r(from.h * k)
+            };
+        }
+        function nbImageAt(client) {
+            const images = (nbState.content?.media || []).filter(m => m.type === 'image');
+            if (!images.length) return null;
+            const p = nbEventPoint({ clientX: client.x, clientY: client.y });
+            return images.reverse().find(m => {
+                const b = nbImageBox(m);
+                return p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h;
+            }) || null;
+        }
+        // 双指捏合图片。返回 false 表示这次手势是滚动。先看两指间距变了还是中点移了，定下来后中途不再改（阈值与阅读页相同）
+        function nbPinchImage(gesture, x, y, dist) {
+            const pinch = gesture.pinch, m = pinch.m;
+            if (!nbState.content?.media.includes(m)) { gesture.pinch = null; return false; }
+            const p = nbEventPoint({ clientX: x, clientY: y });
+            if (!pinch.op) {
+                const spread = Math.abs(dist - pinch.dist) / 15;
+                const shift = Math.hypot(x - gesture.x, y - gesture.y) / 10;
+                if (spread < 1 && shift < 1) return true;
+                if (spread < shift) { gesture.pinch = null; return false; }
+                const before = nbImageBox(m);
+                pinch.dist = dist;
+                pinch.anchor = p;
+                // 先记一步撤销，缩放中持续更新 after：手势无论怎样中断，撤销和保存都对得上
+                pinch.op = { t: 'mxform', id: m.id, before, after: before };
+                nbPushOp(pinch.op);
+                nbSelectMedia(m.id);
+            }
+            pinch.op.after = nbScaledImageBox(pinch.op.before, dist / pinch.dist, pinch.anchor, p);
+            nbPlaceImage(m, pinch.op.after);
+            nbScheduleSave();
+            return true;
+        }
+        // 拖动图片一角：对角不动，按指针在对角线方向上的位置等比缩放
+        function nbStartImageResize(e, m, corner) {
+            if (nbState.drawing || (e.pointerType === 'touch' && (e.isPrimary === false || _nbTouchGesture))) return;
+            if (applePencilMode && !booxReaderIsPen(e)) return;
+            _nbTouchGesture = null;
+            _nbActivePointerId = e.pointerId;
+            _nbActivePointerIsPen = booxReaderIsPen(e);
+            e.preventDefault();
+            e.stopPropagation();
+            const before = nbImageBox(m);
+            const s = nbDisplayScale();
+            const left = corner.includes('l'), top = corner.includes('t');
+            const anchor = [before.x + (left ? before.w : 0), before.y + (top ? before.h : 0)];
+            const vx = left ? -before.w : before.w, vy = top ? -before.h : before.h;
+            let after = before;
+            const mv = (ev) => {
+                if (ev.pointerId !== e.pointerId) return;
+                const dx = (ev.clientX - e.clientX) / s, dy = (ev.clientY - e.clientY) / s;
+                const k = 1 + (dx * vx + dy * vy) / (vx * vx + vy * vy);
+                after = nbScaledImageBox(before, k, anchor, anchor);
+                nbPlaceImage(m, after);
+            };
+            const up = (ev) => {
+                if (ev.pointerId !== e.pointerId) return;
+                document.removeEventListener('pointermove', mv);
+                document.removeEventListener('pointerup', up);
+                document.removeEventListener('pointercancel', up);
+                nbState.drawing = null;
+                _nbActivePointerId = null;
+                if (ev.type === 'pointercancel') nbPlaceImage(m, before);
+                else if (after.w !== before.w || after.h !== before.h) nbPushOp({ t: 'mxform', id: m.id, before, after });
+                else return;
+                nbScheduleSave();
+            };
+            nbState.drawing = { mode: 'object', cancel: () => up({ pointerId: e.pointerId, type: 'pointercancel' }) };
+            document.addEventListener('pointermove', mv);
+            document.addEventListener('pointerup', up);
+            document.addEventListener('pointercancel', up);
+        }
         function nbBuildMediaEl(m) {
             let el;
             if (m.type === 'image') {
@@ -36764,6 +36896,14 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 const img = document.createElement('img');
                 nbGetMediaData(m.mediaId).then(d => { if (d) img.src = d; });
                 el.appendChild(img);
+                // 右上角是删除按钮，缩放手柄放其余三个角
+                ['tl', 'bl', 'br'].forEach(c => {
+                    const h = document.createElement('div');
+                    h.className = 'nb-tb-corner';
+                    h.dataset.c = c;
+                    h.addEventListener('pointerdown', (e) => nbStartImageResize(e, m, c));
+                    el.appendChild(h);
+                });
             } else {
                 el = document.createElement('div');
                 el.className = 'nb-media-audio';
@@ -36788,6 +36928,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 el.appendChild(label);
             }
             el.dataset.id = m.id;
+            if (m.id === nbState.selectedMediaId) el.classList.add('selected');
             const del = document.createElement('button');
             del.className = 'nb-media-del';
             del.textContent = '×';
@@ -36802,8 +36943,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                 _nbActivePointerIsPen = booxReaderIsPen(e);
                 e.preventDefault();
                 e.stopPropagation();
-                document.querySelectorAll('.nb-media-img.selected,.nb-media-audio.selected,.nb-textbox.selected').forEach(x => x.classList.remove('selected'));
-                el.classList.add('selected');
+                nbSelectMedia(m.id);
                 const s = nbDisplayScale();
                 const sx = e.clientX, sy = e.clientY, ox = m.x, oy = m.y;
                 let moved = false;
@@ -37189,6 +37329,7 @@ ${paper.abstract ? i18n('prompt_abstract_original') + paper.abstract : ''}`;
                     nbState.content.media.push(m);
                     nbPushOp({ t: 'madd', m });
                     nbRenderTexts();
+                    nbSelectMedia(m.id);   // 插入后直接显示缩放手柄
                     nbScheduleSave();
                 });
             }
