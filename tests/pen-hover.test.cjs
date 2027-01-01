@@ -308,9 +308,74 @@ for (const [name, write] of Object.entries(LIGHT_SHAPES)) {
     });
 }
 
+// 照笔记页照片描的 β，单位是像素，很小，下面的肚子只有 8 到 10 像素宽；从竖的下端起笔。
+// 前一段写到收腰处，后一段是下面的肚子，第三个数是轻处之外的压力，null 是最轻处
+const BETAS = {
+    'in h(β)': [[[5.5, 28.8], [2.5, 29.7], [0.4, 25.9], [0, 19.2], [0.8, 12.4], [2.9, 4.9], [6.3, 0.7], [9.2, 0], [12.6, 3.2], [12.6, 6.6], [10.5, 9.9], [4.6, 11.2]],
+        [[8.8, 12.6, 0.22], [12.2, 14.5, null], [13, 16.2, null], [10.9, 18.3, 0.18], [7.1, 19.6, 0.45], [2.9, 20.4, 0.45]]],
+    'in γ(β)': [[[4.6, 32], [1.3, 30.7], [0, 24], [0.2, 11.3], [3.4, 2.9], [7.6, 0], [10.5, 2.9], [10.5, 8], [8.8, 10.9], [4.2, 13.9]],
+        [[9.2, 11.5, 0.22], [12.6, 13, null], [13.9, 16, null], [10.9, 19.7, 0.18], [6.7, 21.4, 0.45], [1.7, 20.6, 0.45]]]
+};
+for (const [name, [first, second]] of Object.entries(BETAS)) {
+    test(`a pen that only grazes the screen does not break the lower bowl of a small β ${name}`, () => {
+        const bowl = q => second.map(([x, y, p]) => [x, y, p || q]);
+        for (const ratio of [0.1, 0.07, 0.03]) for (const zoom of [0.8, 1, 1.8]) for (const again of [false, true]) {
+            // 竖和两个肚子一笔写成；或者竖另写，这一笔从顶上开始
+            for (const from of [0, first.findIndex(([, y]) => y < 3)]) {
+                const s = setup(), points = shape([...first.slice(from).map(p => [...p, 0.45]), ...bowl(0.45 * ratio)], zoom);
+                contact(s, points, { again });
+                assert.deepEqual(s.strokes, [points.map(([x, y]) => [x, y])], `${ratio} of the peak, zoom ${zoom}, from ${from}, samples repeated: ${again}`);
+            }
+        }
+    });
+}
+
+// 前一笔写完到后一笔起笔，笔一直没离开屏幕，最轻处的压力是 q
+function change(first, second, q, zoom = 1) {
+    const [x1, y1] = first[first.length - 1], [x2, y2] = second[0];
+    const between = [[0.2, 0.13], [0.35, q], [0.85, q]].map(([k, p]) => [x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, p]);
+    return shape([...first.map(p => [...p, 0.45]), ...between, [x2, y2, 0.13], ...second.slice(1).map(p => [...p, 0.45])], zoom);
+}
+
+test('a pen change to a letter that starts at its bottom is not joined', () => {
+    // β 从竖的下端往上起笔，前一笔往下写完再去写它，走势像 u 的底部
+    const at = (points, dx, dy) => points.map(([x, y]) => [x + dx, y + dy]);
+    for (const [, [first, second]] of Object.entries(BETAS)) for (const ratio of [0.03, 0.07, 0.09, 0.11]) for (const zoom of [0.8, 1, 1.8]) {
+        const beta = [...first, ...second.map(([x, y]) => [x, y])];
+        for (const [name, before] of [
+            ['(', [[6, -4], [1, 4], [-1, 13], [1, 22], [5, 27]]],
+            ['l', [[0, -6], [0, 24]]],
+            ['λ', [[0, -6], [4, -4], [14, 24]]],
+            ['i with a tail', [[0, 6], [0, 20], [1, 24], [4, 25], [7, 23]]],
+            ['the integral sign', [[14, -14], [9, -15], [7, -6], [6, 19], [3, 32], [-2, 32]]],
+            ['e', [[1, 15], [13, 14], [12, 7], [7, 4], [1, 10], [1, 20], [6, 25], [12, 23]]]
+        ]) {
+            const [x, y] = before[before.length - 1];
+            for (const [dx, dy] of [[12, 1], [12, 8], [16, -6]]) {
+                const s = setup(), start = beta[0];
+                contact(s, change(before, at(beta, x + dx - start[0], y + dy - start[1]), 0.45 * ratio, zoom));
+                assert.equal(s.strokes.length, 2, `${name} to β, ${ratio} of the peak, zoom ${zoom}, ${dx} px to the right`);
+            }
+        }
+    }
+});
+
+test('a pen change to a comma or a subscript is not taken for the lower bowl of a β', () => {
+    const comma = (x, y) => [[x, y], [x, y + 3], [x - 3, y + 7]];
+    for (const ratio of [0.03, 0.07, 0.11]) for (const zoom of [0.8, 1, 1.8]) for (const [name, first, second] of [
+        [') to a comma', [[0, -4], [5, 4], [7, 13], [5, 22], [0, 27]], comma(12, 26)],
+        ['3 to a comma', [[0, 2], [5, 0], [10, 4], [8, 9], [4, 10], [10, 13], [12, 18], [8, 24], [1, 24]], comma(19, 23)],
+        ['2 to a comma', [[0, 5], [5, 0], [10, 3], [10, 8], [0, 24], [11, 24]], comma(18, 23)],
+        ['an integral sign to its lower limit', [[14, -14], [9, -15], [7, -6], [6, 19], [3, 32], [-2, 32]], [[12, 32], [7, 31], [4, 35], [6, 39], [10, 37], [12, 32], [13, 39]]]
+    ]) {
+        const s = setup();
+        contact(s, change(first, second, 0.45 * ratio, zoom));
+        assert.equal(s.strokes.length, 2, `${name}, ${ratio} of the peak, zoom ${zoom}`);
+    }
+});
+
 test('a pen change that looks like part of an s, n or u is not joined', () => {
     // 笔一直没离开屏幕，最轻处是峰值的 7% 到 11%。走势和 n、u 像，但一离开前一笔就轻，或者到顶以后才轻
-    const H = 0.45;
     for (const ratio of [0.07, 0.09, 0.11]) for (const [name, first, second] of [
         ['i to n', [[0, 0], [0, 20]], [[9, 1], [9, 20]]],
         ['i with a tail to n', [[0, 0], [0, 15], [1, 19], [4, 20], [7, 18]], [[14, 1], [14, 20]]],
@@ -323,11 +388,8 @@ test('a pen change that looks like part of an s, n or u is not joined', () => {
         ['c to a comma', [[12, 2], [7, 0], [1, 5], [0, 12], [3, 19], [9, 20], [12, 18]], [[18, 18], [18, 22], [15, 26]]],
         ['the bars of =', [[0, 0], [16, 0]], [[0, 7], [16, 7]]]
     ]) {
-        const [x1, y1] = first[first.length - 1], [x2, y2] = second[0], q = H * ratio;
-        const between = [[0.2, 0.13], [0.35, q], [0.85, q]].map(([k, p]) => [x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, p]);
-        const points = [...first.map(p => [...p, H]), ...between, [x2, y2, 0.13], ...second.slice(1).map(p => [...p, H])];
         const s = setup();
-        contact(s, shape(points));
+        contact(s, change(first, second, 0.45 * ratio));
         assert.equal(s.strokes.length, 2, `${name}, ${ratio} of the peak`);
     }
 });
