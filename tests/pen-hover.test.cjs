@@ -16,13 +16,14 @@ function functionSource(name) {
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同，也和 beginInkStroke 一样读合并采样点；事件先经过 window 捕获阶段。
-// model / stored：设置里选的 Apple Pencil 型号，以及本机是否已记下见过悬停
-function setup({ model = 'pro', stored = false } = {}) {
+// model / stored：设置里选的 Apple Pencil 型号，以及本机是否已记下见过悬停；layer：笔落在哪一层里
+function setup({ model = 'pro', stored = false, layer = '#nbCanvasWrap' } = {}) {
     const listeners = {};
     const strokes = [];
     let current = null, activeId = null, hoverSeen = 0, clock = 0, since = 0;
     const canvas = {
         isConnected: true,
+        closest: selector => (selector === layer ? canvas : null),
         dispatchEvent(e) {
             e.target = canvas;
             for (const listener of listeners[e.type] || []) {
@@ -690,4 +691,30 @@ test('only a pen moving without touching the screen counts as hover', () => {
     s.send('pointermove', 10, 20, { booxReplay: true, ...MOUSE_HOVER });
     assert.equal(s.context.pencilFiltersHover(), false);
     assert.deepEqual(s.saved, {});
+});
+
+test('拖动笔记页的图片、文本框和缩放手柄：拖得快、压得轻都不断开，悬停的点不算', () => {
+    const drag = layer => {
+        const pen = setup({ layer });
+        pen.send('pointerdown', 100, 100);
+        pen.send('pointermove', 130, 100);                       // 一次跳过 30 像素
+        pen.send('pointermove', 134, 100, { pressure: 0.02 });   // 压力只剩峰值的 5%
+        pen.send('pointermove', 400, 400, MOUSE_HOVER);
+        pen.send('pointermove', 160, 100, { pressure: 0.02 });
+        pen.send('pointerup', 160, 100, MOUSE_HOVER);
+        assert.equal(pen.writing(), false);
+        return pen.strokes;
+    };
+    assert.deepEqual(drag('#nbTextLayer'), [[[100, 100], [130, 100], [134, 100], [160, 100]]]);
+    assert.notDeepEqual(drag('#nbCanvasWrap'), drag('#nbTextLayer'));   // 写字仍按原来的规则断开
+});
+
+test('拖动时没有收到 pointerup，下一次落笔先结束这次拖动', () => {
+    const pen = setup({ layer: '#nbTextLayer' });
+    pen.send('pointerdown', 100, 100);
+    pen.send('pointermove', 120, 100);
+    pen.send('pointerdown', 300, 300);
+    pen.send('pointermove', 320, 300);
+    pen.send('pointerup', 320, 300, MOUSE_HOVER);
+    assert.deepEqual(pen.strokes, [[[100, 100], [120, 100]], [[300, 300], [320, 300]]]);
 });

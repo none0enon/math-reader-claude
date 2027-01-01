@@ -142,7 +142,7 @@ iPhone/iPad PWA 中超过 5 分钟或 10 MB 的 AAC/M4A 长录音需要配置 Ge
 3. 左侧工具包括模板、套索、文本、图形、页面管理、缩放、导出、插入、AI 对话、搜索、加入复习和更多。
 4. 图形工具支持圆、长方形、三角形、直线、平滑曲线、箭头、二维坐标系和三维坐标系。
 5. 页面管理可在当前页前后插页、删除页面或把 PDF 页插入笔记本；单次 PDF 导入最多取前 60 页。
-6. 插入工具可添加图片或音频；导出可勾选页面并打印或生成 PDF。
+6. 插入工具可添加图片或音频；导出可勾选页面并打印或生成 PDF。图片可等比缩放：点一下图片后拖动角上的方块，或用两根手指在图片上捏合（BOOX 安装版只支持拖动方块）；Apple Pencil 模式下拖方块用 Pencil，捏合用手指。缩放可撤销。
 7. 点击页码可打开缩略图/大纲，跳页、调整页序，并把页面加入大纲。
 8. 搜索会查找文本框、媒体名和已建立的手写索引。手写内容需先点击 **AI 识别手写建立索引**。
 9. 套索选中笔迹后，浮动工具栏里 **AI 识别**（转文字）旁边的 **问 AI** 把选区截图发给 AI，可在输入框补充问题（可为空）。系统提示词与讲义页选中文字问 AI 相同，提问方式与阅读页套索问 AI 相同。回答在弹出面板里边生成边显示，可插入为文本框或复制。
@@ -335,7 +335,7 @@ Create a notebook from the empty Notebooks column and choose Blank, Wide ruled, 
 
 - Shapes include circle, rectangle, triangle, line, smooth curve, arrow, and 2D/3D axes.
 - Insert pages before or after the current page, or import up to the first 60 pages of a PDF as notebook pages.
-- Insert images or audio. Select notebook pages for print or PDF export.
+- Insert images or audio. Select notebook pages for print or PDF export. To resize an image proportionally, tap it and drag a corner handle, or pinch it with two fingers (the BOOX app supports the handles only). In Apple Pencil mode, drag the handles with the Pencil and pinch with your fingers. Resizing can be undone.
 - Tap the page number for thumbnails/outlines, page jump, reordering, and outline entries.
 - Search covers text boxes, media names, and an optional AI-generated handwriting index.
 - After lasso-selecting strokes, **Ask AI** next to **AI recognize** (text conversion) in the floating toolbar sends an image of the selection, with an optional question. It uses the same system prompt as Ask AI on selected lecture text and the same question wording as Reader lasso Ask AI. The answer streams into a panel and can be inserted as a text box or copied.
