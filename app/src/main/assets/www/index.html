@@ -9575,7 +9575,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 换笔时系统不一定报告抬笔，只是压力落到接近 0，所以不能“有压力就画”，否则 i 和 n、g 和 e 会连上；
         // 也不能把 PEN_LIGHT_RATIO 以下都当作抬笔，否则 h、β、s、g 会断。
         const PEN_LIGHT_RATIO = 0.25;
-        const PEN_FAINT_RATIO = 0.15;
+        const PEN_FAINT_RATIO = 0.12;
         const PEN_MAX_GAP_PX = 10;   // 相邻两个采样点相距超过这个距离一律不连，与书写速度无关
         const PEN_LIGHT_TURN_PX = 4;
 
