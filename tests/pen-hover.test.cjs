@@ -15,12 +15,12 @@ function functionSource(name) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同；事件先经过 window 捕获阶段。
+// 一张只按 pointerId 认笔的画布，与应用里各手写界面的写法相同，也和 beginInkStroke 一样读合并采样点；事件先经过 window 捕获阶段。
 // model / stored：设置里选的 Apple Pencil 型号，以及本机是否已记下见过悬停
 function setup({ model = 'pro', stored = false } = {}) {
     const listeners = {};
     const strokes = [];
-    let current = null, activeId = null, hoverSeen = 0, clock = 0;
+    let current = null, activeId = null, hoverSeen = 0, clock = 0, since = 0;
     const canvas = {
         isConnected: true,
         dispatchEvent(e) {
@@ -32,10 +32,16 @@ function setup({ model = 'pro', stored = false } = {}) {
             if (e.type === 'pointerdown') {
                 if (current) return;
                 activeId = e.pointerId;
+                since = e.timeStamp;
                 strokes.push(current = [[e.clientX, e.clientY]]);
             } else if (e.type === 'pointermove') {
                 if (e.pointerType === 'pen' && !(e.buttons && e.pressure)) hoverSeen++;
-                if (current && e.pointerId === activeId) current.push([e.clientX, e.clientY]);
+                if (!current || e.pointerId !== activeId) return;
+                for (const p of context.inkEventPoints(e, since)) {
+                    if (p !== e && p.timeStamp <= since) continue;
+                    since = p.timeStamp;
+                    current.push([p.clientX, p.clientY]);
+                }
             } else if (e.type === 'pointerup' || e.type === 'pointercancel') {
                 if (e.pointerId === activeId) current = activeId = null;
             } else {
@@ -149,8 +155,8 @@ test('a light drag to the next letter is not drawn', () => {
     assert.deepEqual(strokes, letters);
 });
 
-// n、u 在转弯处折回，压力常一下变轻：这一笔峰值 0.6，变轻到 0.1，不到峰值的 25%
-const HEAVY = { pressure: 0.6 }, LIGHT = { pressure: 0.1 };
+// 这一笔峰值 0.6。LIGHT 是轻写（峰值的 17%），接着画；GRAZE 只是擦过（峰值的 5%），离开笔迹就是抬笔
+const HEAVY = { pressure: 0.6 }, LIGHT = { pressure: 0.1 }, GRAZE = { pressure: 0.03 };
 
 test('a light turn in n stays one stroke', () => {
     // 竖往下写，到底变轻折回，沿原路往上，拱过去再往下
@@ -197,15 +203,118 @@ test('a light turn where the bowl of an a meets its stem stays one stroke', () =
     assert.deepEqual(s.strokes, [a.map(([x, y]) => [x, y])]);
 });
 
-test('a light tail that ends a stroke is still not drawn', () => {
-    const s = setup();
-    s.send('pointerdown', 10, 10, HEAVY);
-    s.send('pointermove', 10, 20, HEAVY);
-    s.send('pointermove', 10, 22, LIGHT);
-    s.send('pointermove', 10, 23, LIGHT);
-    s.send('pointerup', 10, 23, MOUSE_HOVER);
-    assert.deepEqual(s.strokes, [[[10, 10], [10, 20]]]);
-    assert.equal(s.writing(), false);
+test('the end of a stroke is drawn when written lightly, not when only grazed', () => {
+    for (const [tail, drawn] of [[LIGHT, [[10, 22], [10, 23]]], [GRAZE, []]]) {
+        const s = setup();
+        s.send('pointerdown', 10, 10, HEAVY);
+        s.send('pointermove', 10, 20, HEAVY);
+        s.send('pointermove', 10, 22, tail);
+        s.send('pointermove', 10, 23, tail);
+        s.send('pointerup', 10, 23, MOUSE_HOVER);
+        assert.deepEqual(s.strokes, [[[10, 10], [10, 20], ...drawn]]);
+        assert.equal(s.writing(), false);
+    }
+});
+
+// 每隔约 2 像素一个采样点，折线的每一段各有自己的压力；字的大小与笔记页里平常写的一样
+function trace(...segments) {
+    const points = [];
+    for (const [line, pressure] of segments) {
+        for (let i = 0; i + 1 < line.length; i++) {
+            const [[x1, y1], [x2, y2]] = [line[i], line[i + 1]];
+            const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 2));
+            for (let j = 0; j < n; j++) points.push([x1 + (x2 - x1) * j / n, y1 + (y2 - y1) * j / n, pressure]);
+        }
+    }
+    const [line, pressure] = segments[segments.length - 1];
+    return [...points, [...line[line.length - 1], pressure]];
+}
+
+// 按 iPad Safari 的样子发一次接触：240 Hz 采样，每个 pointermove 带 4 个；again 时把上一批采样点再给一遍
+function contact(s, points, { again = false } = {}) {
+    const samples = points.map(([x, y, pressure], i) => (
+        { pointerId: 5, buttons: 1, pressure, timeStamp: 1000 + i * 4, clientX: x, clientY: y }));
+    s.send('pointerdown', points[0][0], points[0][1], samples[0]);
+    let previous = [];
+    for (let i = 1; i < samples.length; i += 4) {
+        const batch = samples.slice(i, i + 4), list = again ? [...previous, ...batch] : batch;
+        s.send('pointermove', 0, 0, { ...batch[batch.length - 1], getCoalescedEvents: () => list });
+        previous = batch;
+    }
+    const end = samples[samples.length - 1];
+    s.send('pointerup', 0, 0, { ...end, ...MOUSE_HOVER, timeStamp: end.timeStamp + 1 });
+}
+
+// 轻的一段都离已写的笔画超过 10 像素
+const LETTERS = {
+    h: light => trace([[[20, 0], [20, 20], [19, 40]], 0.45], [[[19, 40], [20, 28], [24, 21], [30, 18], [33, 21]], light],
+        [[[33, 21], [34, 30], [34, 40]], 0.45]),
+    β: light => trace([[[10, 50], [12, 30], [14, 10], [20, 4], [26, 8]], 0.45], [[[26, 8], [30, 15], [26, 21], [16, 23]], light],
+        [[[16, 23], [26, 26], [27, 32], [20, 37], [14, 35]], 0.45]),
+    s: light => trace([[[30, 14], [24, 11], [19, 14], [20, 19]], 0.45], [[[20, 19], [25, 22], [30, 26]], light],
+        [[[30, 26], [29, 31], [25, 33]], 0.45]),
+    g: light => trace([[[32, 12], [24, 11], [18, 17], [18, 26], [22, 29]], 0.45], [[[22, 29], [28, 24], [33, 13]], light],
+        [[[33, 13], [34, 30], [33, 48], [26, 52], [20, 46]], 0.45])
+};
+
+for (const [letter, write] of Object.entries(LETTERS)) {
+    test(`the light part of ${letter} does not break it`, () => {
+        for (const ratio of [0.24, 0.17, 0.11]) for (const again of [false, true]) {
+            const s = setup(), points = write(0.45 * ratio);
+            contact(s, points, { again });
+            assert.equal(s.strokes.length, 1, `${ratio} of the peak, samples repeated: ${again}`);
+            for (const [x, y] of points) {
+                assert.ok(s.strokes[0].some(p => p[0] === x && p[1] === y), 'Every sample is drawn');
+            }
+        }
+    });
+}
+
+test('a pen change that the system does not report as a lift is never joined', () => {
+    // 笔一直算接触屏幕，压力从写字的轻重落到接近 0，移到下一笔再压实：i 到 n、t 的横到竖、g 到 e
+    const ease = (from, to, pressures) => pressures.map((p, i) => {
+        const k = (i + 1) / (pressures.length + 1);
+        return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, p];
+    });
+    const fall = [0.3, 0.2, 0.1, 0.06, 0.03, 0.02], rise = [0.02, 0.03, 0.06, 0.1];
+    for (const [name, first, second] of [
+        ['i to n', [[10, 10], [10, 30]], [[22, 12], [22, 30]]],
+        ['t bar to stem', [[4, 14], [22, 12]], [[13, 2], [13, 30]]],
+        ['g to e', [[20, 10], [20, 40], [10, 44], [8, 36]], [[30, 24], [36, 20], [30, 28]]]
+    ]) {
+        for (const again of [false, true]) {
+            const s = setup(), a = trace([first, 0.45]), b = trace([second, 0.45]);
+            contact(s, [...a, ...ease(first[first.length - 1], second[0], [...fall, ...rise]), ...b], { again });
+            assert.equal(s.strokes.length, 2, name);
+            const [x1, y1] = first[first.length - 1], [x2, y2] = second[0];
+            const end = s.strokes[0][s.strokes[0].length - 1], start = s.strokes[1][0];
+            const gap = Math.hypot(end[0] - start[0], end[1] - start[1]);
+            assert.ok(gap > Math.hypot(x2 - x1, y2 - y1) / 2, `${name}: the gap between the strokes stays open`);
+        }
+    }
+});
+
+test('beginInkStroke draws samples that Safari delivers twice only once', () => {
+    const context = vm.createContext({ booxReaderIsPen: () => true });
+    vm.runInContext(html.match(/^ +const INK_SMOOTH_WINDOW = .*$/m)[0] + `\nlet pencilModel = 'pro', pencilHoverSeen = false;\n`
+        + ['pencilFiltersHover', 'inkEventPoints', 'createInkSmoother', 'beginInkStroke'].map(functionSource).join('\n'), context);
+    const sample = i => ({ pointerId: 5, pointerType: 'pen', pressure: 0.4, timeStamp: 100 + i * 4, clientX: 10 + i * 3, clientY: 10 });
+    const points = [];
+    const pen = context.beginInkStroke(sample(0), { points, toPoint: p => [p.clientX, p.clientY], onSegment() {} });
+    const batch = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => sample(from + i));
+    pen.move({ ...sample(4), getCoalescedEvents: () => batch(1, 4) });
+    pen.move({ ...sample(8), getCoalescedEvents: () => batch(1, 8) });
+    pen.finish();
+    assert.equal(points.length, 9);
+    points.forEach(([x], i) => assert.ok(!i || x > points[i - 1][0], 'The stroke never runs back'));
+});
+
+test('samples that Safari delivers twice do not split or redraw a stroke', () => {
+    const points = LETTERS.h(0.08);
+    const once = setup(), twice = setup();
+    contact(once, points);
+    contact(twice, points, { again: true });
+    assert.deepEqual(twice.strokes, once.strokes);
 });
 
 test('the dot of an i is never joined to its stem', () => {
@@ -213,18 +322,18 @@ test('the dot of an i is never joined to its stem', () => {
     const writeStem = s => stem.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, HEAVY));
     const finish = (s, x, y, init = {}) => s.send('pointerup', x, y, { ...MOUSE_HOVER, ...init });
 
-    // 竖写完，笔贴着屏幕轻轻移到点上：离开竖的末端 4 像素就断开，路上的点也不画
+    // 竖写完，笔擦着屏幕移到点上：离开竖的末端 4 像素就断开，路上的点也不画
     let s = setup();
     writeStem(s);
-    for (const y of [29, 24, 18]) s.send('pointermove', 10, y, LIGHT);
+    for (const y of [29, 24, 18]) s.send('pointermove', 10, y, GRAZE);
     s.send('pointermove', 10, 14, HEAVY);
     finish(s, 10, 14);
     assert.deepEqual(s.strokes, [stem, [[10, 14]]]);
 
-    // 笔贴着竖轻轻走回顶端，点在竖的上端之上 5 像素：沿竖走多远都不算，离开竖就断开
+    // 笔擦着竖走回顶端，点在竖的上端之上 5 像素：沿竖走多远都不算，离开竖就断开
     s = setup();
     writeStem(s);
-    for (const y of [28, 24, 20, 17]) s.send('pointermove', 10, y, LIGHT);
+    for (const y of [28, 24, 20, 17]) s.send('pointermove', 10, y, GRAZE);
     s.send('pointermove', 10, 15, HEAVY);
     finish(s, 10, 15);
     assert.deepEqual(s.strokes, [stem, [[10, 15]]]);
@@ -232,8 +341,8 @@ test('the dot of an i is never joined to its stem', () => {
     // 点在竖的上端斜上方 5 像素
     s = setup();
     writeStem(s);
-    for (const y of [28, 23]) s.send('pointermove', 10, y, LIGHT);
-    s.send('pointermove', 11, 18, LIGHT);
+    for (const y of [28, 23]) s.send('pointermove', 10, y, GRAZE);
+    s.send('pointermove', 11, 18, GRAZE);
     s.send('pointermove', 13, 16, HEAVY);
     finish(s, 13, 16);
     assert.deepEqual(s.strokes, [stem, [[13, 16]]]);
@@ -242,13 +351,13 @@ test('the dot of an i is never joined to its stem', () => {
     const dash = [[10, 14], [12, 13], [15, 13]];
     for (const [name, end] of [
         ['pointerup', s => finish(s, 15, 13)],
-        ['light', s => { s.send('pointermove', 16, 13, LIGHT); finish(s, 16, 13); }],
+        ['graze', s => { s.send('pointermove', 16, 13, GRAZE); finish(s, 16, 13); }],
         ['zero pressure', s => { s.send('pointermove', 16, 13, TOUCH_HOVER); finish(s, 16, 13); }],
         ['jump', s => { s.send('pointermove', 40, 20, HEAVY); s.send('pointermove', 40, 30, HEAVY); finish(s, 40, 30); }]
     ]) {
         s = setup();
         writeStem(s);
-        for (const y of [29, 24, 18]) s.send('pointermove', 10, y, LIGHT);
+        for (const y of [29, 24, 18]) s.send('pointermove', 10, y, GRAZE);
         dash.forEach(([x, y]) => s.send('pointermove', x, y, HEAVY));
         end(s);
         assert.deepEqual(s.strokes.slice(0, 2), [stem, dash], name);
@@ -258,7 +367,7 @@ test('the dot of an i is never joined to its stem', () => {
     s = setup();
     const up = [[40, 30], [40, 26], [40, 22]];
     up.forEach(([x, y], i) => s.send(i ? 'pointermove' : 'pointerdown', x, y, HEAVY));
-    s.send('pointermove', 40, 19, LIGHT);
+    s.send('pointermove', 40, 19, GRAZE);
     s.send('pointermove', 40, 17, HEAVY);
     finish(s, 40, 17);
     assert.deepEqual(s.strokes, [up, [[40, 17]]]);
@@ -266,7 +375,7 @@ test('the dot of an i is never joined to its stem', () => {
     // 变轻后压力归零（笔离开屏幕），点就落在竖的末端旁边
     s = setup();
     writeStem(s);
-    s.send('pointermove', 10, 30, LIGHT);
+    s.send('pointermove', 10, 30, GRAZE);
     s.send('pointermove', 10, 29, TOUCH_HOVER);
     s.send('pointermove', 10, 29, HEAVY);
     finish(s, 10, 29);
@@ -275,17 +384,17 @@ test('the dot of an i is never joined to its stem', () => {
     // 变轻后抬笔事件丢失，点作为新的接触落下
     s = setup();
     writeStem(s);
-    s.send('pointermove', 10, 31, LIGHT);
+    s.send('pointermove', 10, 31, GRAZE);
     s.send('pointerdown', 10, 30, { ...HEAVY, pointerId: 6 });
     finish(s, 10, 30, { pointerId: 6 });
     assert.deepEqual(s.strokes, [stem, [[10, 30]]]);
 });
 
 test('the dot of an i written before its stem is never joined to it', () => {
-    // 先点点，再在点下方 3 像素处起笔写竖；点与竖之间是一个压力为 0、0.02 或 0.1 的采样（抬笔事件丢失）
+    // 先点点，再在点下方 3 像素处起笔写竖；点与竖之间是一个压力为 0、0.02 或 0.05 的采样（抬笔事件丢失）
     const dot = [[10, 10], [11, 11]];
     const stem = [[11, 14], [11, 20], [11, 26], [11, 32]];
-    for (const pressure of [0, 0.02, 0.1]) {
+    for (const pressure of [0, 0.02, 0.05]) {
         let s = setup();
         s.send('pointerdown', 10, 10, HEAVY);
         s.send('pointermove', 11, 11, HEAVY);
@@ -343,11 +452,11 @@ test('an s that stays light for a stretch of its curve is one stroke', () => {
     }
 });
 
-test('an s that goes light just before its end keeps its end apart, like the dot of an i', () => {
-    // 重新压实后只剩不到 10 像素就收笔，与 i 的点分不开：轻的那段不画，末尾单独成一笔，与之前相同
+test('an s that goes light just before its end is one stroke', () => {
+    // 重新压实后只剩不到 10 像素就收笔，末尾也不能断开
     const s = setup();
     const points = writeS(s, i => i >= 22 && i <= 26 ? 0.1 : 0.5);
-    assert.deepEqual(s.strokes, [points.slice(0, 22), points.slice(27)]);
+    assert.deepEqual(s.strokes, [points]);
 });
 
 test('an s that goes light merged into one event is one stroke', () => {
@@ -434,11 +543,11 @@ test('fast writing does not widen the gap that may be joined', () => {
 });
 
 // ==================== Apple Pencil 型号 ====================
-// 一笔里间距超过 10 像素、压力跌到峰值 25% 以下：按 Pro 处理会断开，按 1 代处理照常连成一笔
+// 一笔里间距超过 10 像素、压力跌到峰值 10% 以下：按 Pro 处理会断开，按 1 代处理照常连成一笔
 function writeFastAndLight(s) {
     s.send('pointerdown', 10, 10);
     s.send('pointermove', 10, 40);                        // 快写：两个采样点相距 30 像素
-    s.send('pointermove', 10, 46, { pressure: 0.05 });    // 轻轻带过：压力只有峰值的八分之一，离上一点 6 像素
+    s.send('pointermove', 10, 46, { pressure: 0.03 });    // 擦过：压力只有峰值的 7.5%，离上一点 6 像素
     s.send('pointermove', 10, 50);
     s.send('pointerup', 10, 50, MOUSE_HOVER);
 }
