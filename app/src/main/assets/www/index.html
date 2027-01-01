@@ -9575,9 +9575,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         //   还在笔迹旁边时可能是折回处一下变轻（n、u、h、a），在笔迹旁重新压实才接着写。
         // 换笔时系统不一定报告抬笔，只是压力落到接近 0，所以不能“有压力就画”，否则 i 和 n、g 和 e 会连上；
         // 也不能把 PEN_LIGHT_RATIO 以下都当作抬笔，否则 h、β、s、g 会断。
-        // 擦过时先看形状再断：s 的中段到下弯，n、h、m 从竖往上起拱，u、a 往上回笔再折下来，这几处最容易轻到线下。
+        // 擦过时先看形状再断：s 的中段到下弯，n、h、m 从竖往上起拱，u、a 往上回笔再折下来，
+        // β 收腰后拐出下面的肚子，这几处最容易轻到线下。
         // 把擦过的点和重新压实后的一小段先记下，走出来是这几种形状就补上，是同一笔；不是就照原来的规则断开。
-        // n、u 的走势和 i 到 n 的换笔相近，压力还要不低于 PEN_SHAPE_RATIO；s 一路往下、没有尖角，换笔走不出来，不设下限。
+        // n、u 的走势和 i 到 n 的换笔相近，压力还要不低于 PEN_SHAPE_RATIO；s、β 的走势换笔走不出来，不设下限。
         const PEN_LIGHT_RATIO = 0.25;
         const PEN_FAINT_RATIO = 0.12;
         const PEN_SHAPE_RATIO = 0.06;
@@ -9593,9 +9594,9 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         // 擦过的一段是不是写在 s、n、u 这类一笔写成的形状里。ink：已落墨的点 [[x, y], ...]；run：之后记下的采样点；peak：这一笔的峰值；
-        // ended：笔已经离开屏幕，后面不会再有点。
+        // ended：笔已经离开屏幕，后面不会再有点；ruled：已经排除的形状，后面的点再像也不算。
         // 返回 true（是同一笔）、false（不是）或 undefined（还要再看几个点）。长度都按字的大小取，字大字小一样判断
-        function penShape(ink, run, peak, ended) {
+        function penShape(ink, run, peak, ended, ruled) {
             const path = [];   // 每隔 1 像素取一点，这样与书写快慢、采样疏密无关
             const walk = ([x, y]) => {
                 const [x0, y0] = path[path.length - 1] || [x, y];
@@ -9674,17 +9675,15 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 const rise = ys[bottom] - ys[top];
                 const w = Math.max(3, Math.round(rise / 4));
                 const bend = Math.abs(sharpest(bottom - w, bottom + w, w));
-                if (dir < 0) {
-                    // u 的底部轻轻带过，随即压实，往上写出一段
-                    const tall = ys[bottom] - ys[start], long = Math.max(8, Math.round(tall * 0.4));
-                    if (firm && firm < bottom - w) return false;
-                    return firm && grazed <= tall * 0.9 && ys[graze] - ys[start] >= tall * 0.6 && ys[bottom] - ys[firm] <= tall * 0.45
-                        && end - firm >= long && ys[firm] - ys[end] >= (end - firm) * 0.8 && xs[end] > xs[bottom] ? true : undefined;
-                }
+                // 还在往下写、没到底就变轻：只能是 u 的底部。β、/ 也是从下往上起笔，要等右边那一竖落下来才能分清
+                const low = graze <= bottom && ys[graze] - ys[start] >= (ys[bottom] - ys[start]) * 0.6
+                    && ys[bottom] - ys[graze] >= Math.max(rise * 0.07, (xs[bottom] - xs[graze]) * 0.5);
+                if (dir < 0) return firm && firm < bottom - w ? false : undefined;
                 // 还在往上时就变轻。到顶以后才变轻，平着移开的是 v、r、o 写完换笔；顶比起笔处高出一截的是去写 t、l、h
                 const first = Math.min(graze, top), inked = ys[bottom] - ys[first], climb = ys[first] - ys[top];
-                if (rise < 6 || (firm && firm < top - w) || ys[top] < ys[start] - rise * 0.2
-                    || climb < Math.max(rise * 0.07, (xs[top] - xs[first]) * 0.5)) return false;
+                if (rise < 6 || ys[top] < ys[start] - rise * 0.2) return false;
+                if (low ? !firm || firm < bottom - w || ys[bottom] - ys[firm] > rise * 0.45 || grazed > rise * 0.9
+                    : (firm && firm < top - w) || climb < Math.max(rise * 0.07, (xs[top] - xs[first]) * 0.5)) return false;
                 // 从 i 往 step 方向走，到比顶低 depth 的地方；走不到返回 -1
                 const level = (i, step, depth) => {
                     while (i >= 0 && i <= end && ys[i] - ys[top] < depth) i += step;
@@ -9695,9 +9694,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!firm || firm > down) return false;
                 // 从左往右拱过去。往左走的是 o 写完换笔，或者写完去写 2、7、/
                 const over = xs.slice(up, down + 1), slack = Math.max(1, rise * 0.1);
-                if (over[0] - Math.min(...over) > slack || Math.max(...over) - xs[down] > slack) return false;
+                let most = -Infinity;
+                if (over.some(x => (most = Math.max(most, x)) - x > slack)) return false;
                 // 顶上平着走了多远，走得远是写完去写右边的字母
                 const flat = ys.filter((y, i) => i > up && i < down && y - ys[top] < Math.max(1, rise * 0.075)).length;
+                if (low) return ys[start] - ys[top] >= -rise * 0.3 && flat <= rise * 0.35;
                 if (inked >= rise * 0.6 && grazed <= rise * 0.6 && flat <= rise * 0.35) return true;
                 // 直着往上，到顶后沿原路直着往下：u、a
                 const upright = Math.max(Math.abs(xs[up] - xs[top]), Math.abs(xs[down] - xs[top])) <= rise * 0.15;
@@ -9711,15 +9712,36 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     && Math.abs(sharpest(top - w, top + w, w)) < 90;
             };
 
-            const s = isS(), arch = isArch();
-            if (s || arch) return true;
-            if (s === false && arch === false) return false;
-            return firm && end - firm > Math.max(24, size) ? false : undefined;
+            // β、3：上面的肚子往左收腰，再往右拐出下面的肚子，又回到左边。收腰前后才变轻
+            const isBowl = () => {
+                const { at, dir } = legs(xs, Math.max(2, size / 8));
+                if (!dir) return undefined;
+                const last = at[at.length - 1];
+                if (dir < 0 && graze > last) return ys[end] > ys[last] ? undefined : false;   // 还在往左收腰
+                const [upper, waist, lower] = dir < 0 ? at.slice(-3) : [...at.slice(-2), end];
+                if (lower === undefined) return false;
+                const width = xs[upper] - xs[waist], out = xs[lower] - xs[waist];
+                if (graze < waist - width * 0.4 || ys[waist] <= ys[upper] || out > width * 2.5) return false;
+                // 下面的肚子在收腰处以下；往右时可以略微往上拱
+                if (Math.min(...ys.slice(waist)) < ys[waist] - width * 0.5) return false;
+                if (dir > 0 || !(firm || ended)) return undefined;
+                // 压实时还在肚子上，没有回到左边；回到左边要走过大半，不是写一个逗号
+                if (firm > lower && xs[firm] < xs[waist] + out * 0.2) return false;
+                const w = Math.max(3, Math.round(out / 3));
+                const height = ys[waist] - Math.min(...ys.slice(at.length > 3 ? at[at.length - 4] : 0, waist));
+                return xs[lower] - xs[end] >= out * 0.6 && out >= width * 0.5 && ys[end] - ys[waist] >= height * 0.35
+                    && Math.abs(sharpest(waist + w, end, w)) < CORNER ? true : undefined;
+            };
+
+            const same = [isS, isArch, isBowl].map((is, i) => !ruled[i] && is());
+            same.forEach((is, i) => { ruled[i] = is === false; });
+            if (same.includes(true)) return true;
+            return !same.includes(undefined) || (firm && end - firm > Math.max(24, size * 2)) ? false : undefined;
         }
 
         function installPenHoverGate(win) {
             // 当前这次接触：{ id, target, x, y, time（最后落墨的点）, peak, lifted, x0, y0（起点）, reach（离起点最远）,
-            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, doubt（擦过后还在看形状的点）, last（处理过的最后一个采样）,
+            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, doubt（擦过后还在看形状的点）, ruled（已经排除的形状）, last（处理过的最后一个采样）,
             // dragging（在拖笔记页的文本框、图片或缩放手柄，不是写字） }
             let contact = null;
             let relaying = false;   // 正在补发的事件不再经过过滤
@@ -9774,7 +9796,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             };
             const open = (c, ops, q) => {
                 Object.assign(c, { x: q.x, y: q.y, time: q.time, peak: q.pressure, lifted: false,
-                    x0: q.x, y0: q.y, reach: 0, ink: [[q.x, q.y]], held: [], doubt: [] });
+                    x0: q.x, y0: q.y, reach: 0, ink: [[q.x, q.y]], held: [], doubt: [], ruled: [] });
                 ops.push(['pointerdown', q]);
             };
             // 另起一笔时才换到新的 target，上一笔的 pointerup 仍发给原来的
@@ -9806,7 +9828,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     // 离开笔迹时擦过；或者还没写开就擦过（先点后竖的 i）
                     const grazed = ((q.faint || (before && before.faint)) && q.gap > PEN_LIGHT_TURN_PX)
                         || (q.faint && c.reach <= PEN_MAX_GAP_PX);
-                    if (grazed && !q.jump && !shapeless) { c.doubt = [q]; judge(c, ops); return; }
+                    if (grazed && !q.jump && !shapeless) { c.doubt = [q]; c.ruled = []; judge(c, ops); return; }
                     if (q.jump || grazed) close(c, ops, false);
                     else if (light) { c.held.push(q); return; }
                 }
@@ -9815,7 +9837,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             };
             const judge = (c, ops, ended) => {
                 if (!c.doubt.length) return;
-                const same = penShape(c.ink, [...c.held, ...c.doubt], c.peak, ended);
+                const same = penShape(c.ink, [...c.held, ...c.doubt], c.peak, ended, c.ruled);
                 if (same) [...c.held.splice(0), ...c.doubt.splice(0)].forEach(q => draw(c, ops, q));
                 else if (same === false) settle(c, ops);
             };
@@ -9832,7 +9854,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
                 list = list.filter(p => p.pointerId === contact.id);
-                const c = { ...contact, ink: contact.ink.slice(), held: contact.held.slice(), doubt: contact.doubt.slice() };
+                const c = { ...contact, ink: contact.ink.slice(), held: contact.held.slice(), doubt: contact.doubt.slice(), ruled: contact.ruled.slice() };
                 const ops = [];
                 let whole = true;
                 for (const p of list.length ? list : [e]) {
