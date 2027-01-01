@@ -259,7 +259,7 @@ const LETTERS = {
 
 for (const [letter, write] of Object.entries(LETTERS)) {
     test(`the light part of ${letter} does not break it`, () => {
-        for (const ratio of [0.24, 0.17, 0.11]) for (const again of [false, true]) {
+        for (const ratio of [0.24, 0.2, 0.16]) for (const again of [false, true]) {
             const s = setup(), points = write(0.45 * ratio);
             contact(s, points, { again });
             assert.equal(s.strokes.length, 1, `${ratio} of the peak, samples repeated: ${again}`);
@@ -276,15 +276,16 @@ test('a pen change that the system does not report as a lift is never joined', (
         const k = (i + 1) / (pressures.length + 1);
         return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, p];
     });
-    const fall = [0.3, 0.2, 0.1, 0.06, 0.03, 0.02], rise = [0.02, 0.03, 0.06, 0.1];
-    for (const [name, first, second] of [
+    // 最低压力分别是峰值的 4% 和 13%
+    const dips = [[0.3, 0.2, 0.1, 0.06, 0.03, 0.02, 0.02, 0.03, 0.06, 0.1], [0.3, 0.2, 0.1, 0.07, 0.06, 0.06, 0.06, 0.06, 0.07, 0.1]];
+    for (const dip of dips) for (const [name, first, second] of [
         ['i to n', [[10, 10], [10, 30]], [[22, 12], [22, 30]]],
         ['t bar to stem', [[4, 14], [22, 12]], [[13, 2], [13, 30]]],
         ['g to e', [[20, 10], [20, 40], [10, 44], [8, 36]], [[30, 24], [36, 20], [30, 28]]]
     ]) {
         for (const again of [false, true]) {
             const s = setup(), a = trace([first, 0.45]), b = trace([second, 0.45]);
-            contact(s, [...a, ...ease(first[first.length - 1], second[0], [...fall, ...rise]), ...b], { again });
+            contact(s, [...a, ...ease(first[first.length - 1], second[0], dip), ...b], { again });
             assert.equal(s.strokes.length, 2, name);
             const [x1, y1] = first[first.length - 1], [x2, y2] = second[0];
             const end = s.strokes[0][s.strokes[0].length - 1], start = s.strokes[1][0];
@@ -543,7 +544,7 @@ test('fast writing does not widen the gap that may be joined', () => {
 });
 
 // ==================== Apple Pencil 型号 ====================
-// 一笔里间距超过 10 像素、压力跌到峰值 10% 以下：按 Pro 处理会断开，按 1 代处理照常连成一笔
+// 一笔里间距超过 10 像素、压力跌到峰值 15% 以下：按 Pro 处理会断开，按 1 代处理照常连成一笔
 function writeFastAndLight(s) {
     s.send('pointerdown', 10, 10);
     s.send('pointermove', 10, 40);                        // 快写：两个采样点相距 30 像素
