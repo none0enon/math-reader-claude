@@ -9536,7 +9536,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
 
         // ==================== Apple Pencil 型号 ====================
         // 下面的悬停过滤、采样点筛选和防手势，是为会悬停的 Pencil（Pro，以及 2 代、USB-C 在支持悬停的 iPad 上）写的。
-        // 1 代不会悬停，用不着这些；按间距、压力断笔的规则反而会把快写、轻写的一笔切断。
+        // 1 代不会悬停，用不着这些；相邻采样点相距太远就断笔的规则，反而可能把写得很快的一笔切断。
         // 按 1 代处理时，三者都原样放行，书写与 #18 之前完全相同。
         // 自动：本机见过触控笔悬停就按 Pro 处理，否则按 1 代处理。会悬停的笔一靠近屏幕就有悬停，落下第一笔前就能认出。
         // 没有一台 iPad 同时支持 1 代和 Pro，所以结果记在本机即可，不参与云同步。
@@ -9566,11 +9566,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         // 各界面只按 pointerId 认笔，于是把两笔之间的悬停路径也画出来，字和字连在一起。
         // 这里在最外层的捕获阶段丢弃全部悬停事件，任何界面都读不到；笔已抬起却没有 pointerup 时补发一个。
         // 悬停有两种样子：走鼠标通道时 buttons 为 0；混进触摸通道时 buttons 仍为 1，只有压力为 0。
-        // 只连确定连续接触屏幕的点，拿不准就断开；不按时间判断。
-        const PEN_WEAK_RATIO = 0.25;   // 压力不到这一笔峰值的这个比例：笔尖已离开或只是带过，不落墨
-        const PEN_MAX_GAP_PX = 10;   // 两点相距超过这个距离一律不连，与书写速度无关
-        const PEN_LIGHT_TURN_PX = 4;   // 压力变轻后在这一笔已写出的笔迹这个距离内重新压实，接着写（n、u、h、a 的折回处）
-        const PEN_FAINT_RATIO = 0.1;   // 压力不到这一笔峰值的这个比例：只是擦过，离开笔迹 PEN_LIGHT_TURN_PX 就当作抬笔
+        // 笔离没离开屏幕只看确定的信号：pointerup / pointercancel、又一次 pointerdown、悬停事件、压力为 0 的采样，
+        // 以及相邻两个采样点之间隔着 PEN_MAX_GAP_PX 以上、中间没有任何采样的空白。见到任何一个就断开，后面的点另起一笔。
+        // 压力大于 0 的采样就是笔尖压在屏幕上写出来的，不论多轻都落墨：h 的拱、β 和 s 的中段、g 的圈、n 和 u 的折回，
+        // 轻写和重写一样画出来。不按压力轻重、不按时间判断。
+        const PEN_MAX_GAP_PX = 10;   // 相邻两个采样点相距超过这个距离一律不连，与书写速度无关
 
         // 阻止 Safari 手势和“随手写”截走画布上的快速落笔、抬笔；手指不受影响
         function inkBlockPenGestures(canvas) {
@@ -9581,7 +9581,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         }
 
         function installPenHoverGate(win) {
-            let contact = null;     // 当前这次接触：{ id, target, x, y, time, peak, lifted, held（暂不落墨的点）, wait（held 里重新压实的第一个点）, x0, y0（起点）, reach（离起点最远）, ink（这一笔已落墨的点） }
+            let contact = null;     // 当前这次接触：{ id, target, x, y（最后落墨的点）, time（处理过的最后一个采样的时间）, peak, lifted }
             let relaying = false;   // 正在补发的事件不再经过过滤
 
             const relay = (type, { target, id, x, y, time }, buttons, pressure) => {
@@ -9599,84 +9599,38 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     relaying = false;
                 }
             };
+            // 在最后落墨的点收笔
             const lift = () => {
-                // 变轻后没再压实的点不画；在笔迹外重新压实、还没走出 PEN_MAX_GAP_PX 就停了的，是一个点（i 的点），单独成一笔
-                const dot = contact.wait ? contact.held.slice(contact.held.indexOf(contact.wait)) : [];
-                contact.held = []; contact.wait = null;
                 if (!contact.lifted) relay('pointerup', contact, 0, 0);
                 contact.lifted = true;
-                if (!dot.length) return;
-                dot.forEach((q, i) => relay(i ? 'pointermove' : 'pointerdown', { ...contact, ...q }, q.buttons, q.pressure));
-                const end = dot[dot.length - 1];
-                Object.assign(contact, { x: end.x, y: end.y, time: end.time });
-                relay('pointerup', contact, 0, 0);
             };
 
             // 没有压感的笔 peak 始终为 0
             const touching = (p, peak) => p.buttons && !(peak > 0 && !(p.pressure > 0));
-            const weak = (p, peak) => peak > 0 && !(p.pressure > peak * PEN_WEAK_RATIO);
-            const faint = (p, peak) => peak > 0 && !(p.pressure > peak * PEN_FAINT_RATIO);
-            // 点 (px, py) 到折线 points（[[x, y], ...]）的距离
-            const inkDistance = (px, py, points) => {
-                let best = Infinity;
-                points.forEach(([x1, y1], i) => {
-                    const [x2, y2] = points[i + 1] || points[i];
-                    const dx = x2 - x1, dy = y2 - y1, length = dx * dx + dy * dy;
-                    const t = length ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / length)) : 0;
-                    best = Math.min(best, Math.hypot(px - x1 - t * dx, py - y1 - t * dy));
-                });
-                return best;
-            };
-            // 逐个采样点决定：离开屏幕、先不落墨、另起一笔，还是接着写。
-            // 压力变轻先不下结论：笔没离开屏幕，压力也常一下变轻。n、u、h、a 在转弯处折回，还会沿刚写的笔画轻轻走一段
-            // （h 沿竖往上，a 从圈的右上角沿右边往下）；s 在弯道上往前写，也会轻一段。这一笔已离开起点 PEN_MAX_GAP_PX 以上、
-            // 相邻两点不超过 PEN_MAX_GAP_PX 时，变轻的点离这一笔的笔迹不超过 PEN_LIGHT_TURN_PX，或不超过 PEN_MAX_GAP_PX
-            // 且不只是擦过，就先记下不画：
-            // - 在笔迹 PEN_LIGHT_TURN_PX 以内重新压实：补上这些点接着写（n、u、h、a）；
-            // - 在笔迹外 PEN_MAX_GAP_PX 以内重新压实：先不画，压实后走出 PEN_MAX_GAP_PX 才补上接着写（s）；
-            //   还没走出就停了、变轻或抬笔，这是一个点（i 从竖的末端移到点），单独成一笔，中间不连。
-            // 其余照旧按离开屏幕断开：点还没写开就变轻（先点后竖的 i），变轻时走得更远，没压实就抬笔，压力为 0、悬停或再次落笔
+            // 逐个采样点决定：离开屏幕、另起一笔，还是接着写。
+            // Safari 有时在下一个事件里把上一批采样点再给一遍：只处理比处理过的更晚的采样，
+            // 否则笔迹会倒回去重走一遍，倒回的那一下还会被当成跳开而断笔
             const classify = e => {
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
-                list = list.filter(p => p.pointerId === contact.id && p.timeStamp >= contact.time);
-                let { x, y, peak, lifted, x0, y0, reach, ink, wait } = contact;
-                let held = contact.held.map(q => [q.x, q.y]);   // 暂不落墨的点
-                let [sx, sy] = held.length ? held[held.length - 1] : [x, y];   // 上一个采样点，含暂不落墨的点
-                let added = [];   // 这个事件里新落墨的点
-                return (list.length ? list : [e]).map(p => {
-                    const step = Math.hypot(p.clientX - sx, p.clientY - sy);
-                    sx = p.clientX; sy = p.clientY;
-                    const dot = reach <= PEN_MAX_GAP_PX;   // 这一笔离起点最远还不到 10 像素
-                    let distance;   // 离这一笔的笔迹多远；与上一个采样点相距超过 PEN_MAX_GAP_PX 时不算
-                    const gap = () => distance === undefined
-                        ? (distance = step > PEN_MAX_GAP_PX ? Infinity
-                            : inkDistance(p.clientX, p.clientY, added.length ? ink.concat(added) : ink))
-                        : distance;
-                    if (!touching(p, peak) || (weak(p, peak) && (lifted || dot || wait || gap() > PEN_MAX_GAP_PX
-                        || (gap() > PEN_LIGHT_TURN_PX && faint(p, peak))))) {
-                        lifted = true; held = []; wait = null;
-                        return { p, off: true };
+                list = list.filter(p => p.pointerId === contact.id);
+                let { x, y, time, peak, lifted } = contact;
+                const items = [];
+                for (const p of list.length ? list : [e]) {
+                    if (!(p.timeStamp > time)) continue;
+                    time = p.timeStamp;
+                    if (!touching(p, peak)) {
+                        lifted = true;
+                        items.push({ p, off: true, time });
+                        continue;
                     }
-                    const hold = { p, hold: true };
-                    if (weak(p, peak)) { held.push([p.clientX, p.clientY]); return hold; }
-                    if (wait ? step <= PEN_MAX_GAP_PX && Math.hypot(p.clientX - wait.x, p.clientY - wait.y) <= PEN_MAX_GAP_PX
-                        : held.length && gap() > PEN_LIGHT_TURN_PX && gap() <= PEN_MAX_GAP_PX) {
-                        if (!wait) { wait = { x: p.clientX, y: p.clientY }; hold.wait = true; }
-                        held.push([p.clientX, p.clientY]);
-                        return hold;
-                    }
-                    const fresh = lifted || step > PEN_MAX_GAP_PX || (held.length > 0 && !wait && gap() > PEN_LIGHT_TURN_PX);
-                    const resume = held.length > 0 && !fresh;
-                    if (fresh) { peak = 0; x0 = p.clientX; y0 = p.clientY; reach = 0; ink = []; added = []; }
-                    if (resume) added.push(...held);
-                    added.push([p.clientX, p.clientY]);
-                    held = []; wait = null;
+                    const fresh = lifted || Math.hypot(p.clientX - x, p.clientY - y) > PEN_MAX_GAP_PX;
+                    if (fresh) peak = 0;
                     peak = Math.max(peak, p.pressure);
-                    reach = Math.max(reach, Math.hypot(p.clientX - x0, p.clientY - y0));
                     x = p.clientX; y = p.clientY; lifted = false;
-                    return { p, fresh, resume, state: { x, y, time: p.timeStamp, peak, x0, y0, reach } };
-                });
+                    items.push({ p, fresh, state: { x, y, time, peak } });
+                }
+                return items;
             };
 
             // 按 1 代处理时事件原样放行；顺便看笔有没有悬停（没接触屏幕时的 pointermove），自动检测靠它
@@ -9692,8 +9646,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (contact) lift();   // 上一笔没有收到 pointerup，先收尾，否则这一笔会接在后面
                 contact = {
                     id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, time: e.timeStamp,
-                    peak: e.pressure, lifted: false, held: [], wait: null, x0: e.clientX, y0: e.clientY, reach: 0,
-                    ink: [[e.clientX, e.clientY]]
+                    peak: e.pressure, lifted: false
                 };
             };
             const onMove = e => {
@@ -9705,31 +9658,23 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                     return;
                 }
                 const items = classify(e);
-                const whole = !contact.held.length && items.every(item => !item.off && !item.hold && !item.fresh);
+                // 笔一直压在屏幕上、采样点都接着这一笔时原样放行，各界面自己读合并采样点；否则拦下，逐点补发
+                const whole = !contact.lifted && items.every(item => !item.off && !item.fresh);
                 if (!whole) e.stopImmediatePropagation();
                 if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
-                for (const { p, off, hold, wait, fresh, resume, state } of items) {
-                    if (off) { lift(); continue; }
-                    if (hold) {
-                        const q = { x: p.clientX, y: p.clientY, time: p.timeStamp, buttons: p.buttons, pressure: p.pressure };
-                        contact.held.push(q);
-                        if (wait) contact.wait = q;
+                for (const { p, off, fresh, state, time } of items) {
+                    if (off) {
+                        lift();
+                        contact.time = time;
                         continue;
                     }
-                    if (fresh) { lift(); contact.target = e.target; contact.ink = []; }
-                    if (resume) for (const q of contact.held) {
-                        relay('pointermove', { ...contact, ...q }, q.buttons, q.pressure);
-                        contact.ink.push([q.x, q.y]);
-                    }
-                    contact.ink.push([p.clientX, p.clientY]);
-                    contact.held = []; contact.wait = null;
+                    if (fresh) { lift(); contact.target = e.target; }
                     Object.assign(contact, state, { lifted: false });
                     if (!whole) relay(fresh ? 'pointerdown' : 'pointermove', contact, p.buttons, p.pressure);
                 }
             };
             const onEnd = e => {
                 if (relaying || !contact || e.pointerId !== contact.id) return;
-                if (contact.held.length) lift();   // 变轻后没再压实就抬笔：在变轻处收笔；压实的是一个点，它单独成一笔
                 contact = null;
             };
             const onBoundary = e => {
@@ -9928,6 +9873,7 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             points.push(drawn);
             // 触控笔点一下也是一笔（小数点、i 上的点）；手指和鼠标点一下仍不落墨
             let tip = booxReaderIsPen(e) ? [e.clientX, e.clientY] : null;
+            let since = e.timeStamp;   // 已画进这一笔的最后一个采样点的时间
             // 把平滑结果写回 points；from 之前的点没有变化
             const write = from => {
                 for (let i = Math.max(0, from); i < smoother.smooth.length; i++) points[i] = at(...smoother.smooth[i]);
@@ -9940,7 +9886,10 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             return {
                 move(ev) {
                     const before = points.length;
-                    for (const { clientX: x, clientY: y } of inkEventPoints(ev, e.timeStamp)) {
+                    // Safari 有时在下一个事件里把上一批采样点再给一遍；只取没画过的点，笔迹才不会倒回去重走
+                    for (const p of inkEventPoints(ev, since)) {
+                        const { clientX: x, clientY: y } = p;
+                        if (p.timeStamp > since) since = p.timeStamp;
                         if (!isFinite(x) || !isFinite(y)) continue;
                         tip = [x, y];
                         if (smoother.push(x, y)) segmentTo(at(x, y));
