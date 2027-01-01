@@ -9574,8 +9574,12 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
         //   还在笔迹旁边时可能是折回处一下变轻（n、u、h、a），在笔迹旁重新压实才接着写。
         // 换笔时系统不一定报告抬笔，只是压力落到接近 0，所以不能“有压力就画”，否则 i 和 n、g 和 e 会连上；
         // 也不能把 PEN_LIGHT_RATIO 以下都当作抬笔，否则 h、β、s、g 会断。
+        // 擦过时先看形状再断：s 的中段到下弯，n、h、m 从竖往上起拱，u、a 往上回笔再折下来，这几处最容易轻到线下。
+        // 把擦过的点和重新压实后的一小段先记下，走出来是这几种形状就补上，是同一笔；不是就照原来的规则断开。
+        // n、u 的走势和 i 到 n 的换笔相近，压力还要不低于 PEN_SHAPE_RATIO；s 一路往下、没有尖角，换笔走不出来，不设下限。
         const PEN_LIGHT_RATIO = 0.25;
         const PEN_FAINT_RATIO = 0.12;
+        const PEN_SHAPE_RATIO = 0.06;
         const PEN_MAX_GAP_PX = 10;   // 相邻两个采样点相距超过这个距离一律不连，与书写速度无关
         const PEN_LIGHT_TURN_PX = 4;
 
@@ -9587,9 +9591,134 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             }, { passive: false }));
         }
 
+        // 擦过的一段是不是写在 s、n、u 这类一笔写成的形状里。ink：已落墨的点 [[x, y], ...]；run：之后记下的采样点；peak：这一笔的峰值；
+        // ended：笔已经离开屏幕，后面不会再有点。
+        // 返回 true（是同一笔）、false（不是）或 undefined（还要再看几个点）。长度都按字的大小取，字大字小一样判断
+        function penShape(ink, run, peak, ended) {
+            const path = [];   // 每隔 1 像素取一点，这样与书写快慢、采样疏密无关
+            const walk = ([x, y]) => {
+                const [x0, y0] = path[path.length - 1] || [x, y];
+                const length = Math.hypot(x - x0, y - y0);
+                if (!path.length) path.push([x, y]);
+                for (let i = 1; i <= length; i++) path.push([x0 + (x - x0) * i / length, y0 + (y - y0) * i / length]);
+            };
+            const tail = ink.slice(-400);
+            tail.forEach(walk);
+            const inkEnd = path.length - 1;   // 从这里开始变轻
+            let firm = 0;   // 重新压实的位置；0 表示还没有
+            let graze = 0, grazed = 0;   // 从哪里开始擦过，擦过的一段多长
+            for (const q of run) {
+                const before = path.length;
+                if (!(q.pressure > peak * PEN_LIGHT_RATIO)) firm = 0;
+                else if (!firm) firm = before;
+                walk([q.x, q.y]);
+                if (q.pressure > peak * PEN_FAINT_RATIO) continue;
+                graze = graze || before;
+                grazed += path.length - before;
+            }
+            const end = path.length - 1;
+            const xs = path.map(p => p[0]), ys = path.map(p => p[1]);
+            const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+            // 在 i 处转了多少度：顺时针为正，往回折接近 ±180
+            const turn = (i, w) => {
+                const [x0, y0] = path[i - w], [x1, y1] = path[i], [x2, y2] = path[i + w];
+                const ax = x1 - x0, ay = y1 - y0, bx = x2 - x1, by = y2 - y1;
+                return Math.atan2(ax * by - ay * bx, ax * bx + ay * by) * 180 / Math.PI;
+            };
+            // from 到 to 之间最急的一处转弯
+            const sharpest = (from, to, w) => {
+                let best = 0;
+                for (let i = Math.max(from, w); i <= Math.min(to, end - w); i++) {
+                    const t = turn(i, w);
+                    if (Math.abs(t) > Math.abs(best)) best = t;
+                }
+                return best;
+            };
+            const CORNER = 110;   // 转过这么多度算尖角
+            // 把来回的走势分段：at 是每次掉头的位置（第一个是起点），dir 是现在的方向；小于 h 的来回不算
+            const legs = (v, h) => {
+                const at = [];
+                let dir = 0, lo = 0, hi = 0;
+                v.forEach((value, i) => {
+                    if (value < v[lo]) lo = i;
+                    if (value > v[hi]) hi = i;
+                    if (dir <= 0 && value - v[lo] >= h) { at.push(lo); dir = 1; hi = i; }
+                    else if (dir >= 0 && v[hi] - value >= h) { at.push(hi); dir = -1; lo = i; }
+                });
+                return { at, dir };
+            };
+
+            // s：从起笔开始先往左、再往右、再往左，没有尖角，中段一路往下
+            const isS = () => {
+                const w = Math.max(3, Math.round(size / 4));
+                const { at, dir } = legs(xs, Math.max(2, size / 8));
+                if (tail.length < ink.length || Math.abs(sharpest(0, end, w)) >= CORNER) return false;
+                if (!at.length) return undefined;
+                if (at.length > 3 || dir !== (at.length === 2 ? 1 : -1)) return false;
+                if (at.length === 1) return undefined;
+                for (let i = at[1]; i + w <= (at[2] || end); i++) if (ys[i + w] - ys[i] < w / 10) return false;
+                if (at.length < 3) return undefined;
+                if (at[2] < inkEnd - w) return false;   // 已经写到下弯之后才变轻，是写完抬笔
+                return ended || (firm && end - firm >= 2) ? true : undefined;
+            };
+
+            // n、h、m、u、a：往下写完一竖，往上，到顶再往下。i 写完去写 n 也是这样走，区别在往上的那一段：
+            // 同一个字母时，这一段已经写出来六成以上，只在顶上轻轻带过，随即压实往下；或者贴着刚写的竖往回走。换笔是一离开就轻
+            const isArch = () => {
+                if (run.some(q => !(q.pressure > peak * PEN_SHAPE_RATIO))) return false;
+                const { at, dir } = legs(ys, Math.max(2, size / 8));
+                if (!at.length || (dir > 0 && at.length === 1)) return undefined;   // 还在竖的末端
+                const [top, bottom, start] = dir > 0 ? at.slice(-3).reverse() : [end, ...at.slice(-2).reverse()];
+                if (start === undefined || ys[bottom] - ys[start] < 6) return false;
+                const rise = ys[bottom] - ys[top];
+                const w = Math.max(3, Math.round(rise / 4));
+                const bend = Math.abs(sharpest(bottom - w, bottom + w, w));
+                if (dir < 0) {
+                    // u 的底部轻轻带过，随即压实，往上写出一段
+                    const tall = ys[bottom] - ys[start], long = Math.max(8, Math.round(tall * 0.4));
+                    if (firm && firm < bottom - w) return false;
+                    return firm && grazed <= tall * 0.9 && ys[graze] - ys[start] >= tall * 0.6 && ys[bottom] - ys[firm] <= tall * 0.45
+                        && end - firm >= long && ys[firm] - ys[end] >= (end - firm) * 0.8 && xs[end] > xs[bottom] ? true : undefined;
+                }
+                // 还在往上时就变轻。到顶以后才变轻，平着移开的是 v、r、o 写完换笔；顶比起笔处高出一截的是去写 t、l、h
+                const first = Math.min(graze, top), inked = ys[bottom] - ys[first], climb = ys[first] - ys[top];
+                if (rise < 6 || (firm && firm < top - w) || ys[top] < ys[start] - rise * 0.2
+                    || climb < Math.max(rise * 0.07, (xs[top] - xs[first]) * 0.5)) return false;
+                // 从 i 往 step 方向走，到比顶低 depth 的地方；走不到返回 -1
+                const level = (i, step, depth) => {
+                    while (i >= 0 && i <= end && ys[i] - ys[top] < depth) i += step;
+                    return i > end ? -1 : i;
+                };
+                const up = level(top, -1, rise / 2), down = level(top, 1, rise / 2);
+                if (down < 0) return undefined;
+                if (!firm || firm > down) return false;
+                // 从左往右拱过去。往左走的是 o 写完换笔，或者写完去写 2、7、/
+                const over = xs.slice(up, down + 1), slack = Math.max(1, rise * 0.1);
+                if (over[0] - Math.min(...over) > slack || Math.max(...over) - xs[down] > slack) return false;
+                // 顶上平着走了多远，走得远是写完去写右边的字母
+                const flat = ys.filter((y, i) => i > up && i < down && y - ys[top] < Math.max(1, rise * 0.075)).length;
+                if (inked >= rise * 0.6 && grazed <= rise * 0.6 && flat <= rise * 0.35) return true;
+                // 直着往上，到顶后沿原路直着往下：u、a
+                const upright = Math.max(Math.abs(xs[up] - xs[top]), Math.abs(xs[down] - xs[top])) <= rise * 0.15;
+                if (upright && bend < CORNER && inked >= rise / 2) return true;
+                // 往上时贴着刚写的直竖，再圆着拱过去：n、h、m
+                let stem = bottom;
+                while (stem > start && ys[stem] - ys[top] > rise / 2) stem--;
+                const straight = xs.slice(stem, bottom + 1).every((x, i) =>
+                    Math.abs(x - xs[stem] - (xs[bottom] - xs[stem]) * i / (bottom - stem)) <= slack);
+                return straight && Math.abs(xs[up] - xs[stem]) <= slack && flat <= rise * 0.6
+                    && Math.abs(sharpest(top - w, top + w, w)) < 90;
+            };
+
+            const s = isS(), arch = isArch();
+            if (s || arch) return true;
+            if (s === false && arch === false) return false;
+            return firm && end - firm > Math.max(24, size) ? false : undefined;
+        }
+
         function installPenHoverGate(win) {
             // 当前这次接触：{ id, target, x, y, time（最后落墨的点）, peak, lifted, x0, y0（起点）, reach（离起点最远）,
-            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, last（处理过的最后一个采样） }
+            // ink（这一笔已落墨的点）, held（轻写、暂未落墨的点）, doubt（擦过后还在看形状的点）, last（处理过的最后一个采样） }
             let contact = null;
             let relaying = false;   // 正在补发的事件不再经过过滤
 
@@ -9643,59 +9772,80 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
             };
             const open = (c, ops, q) => {
                 Object.assign(c, { x: q.x, y: q.y, time: q.time, peak: q.pressure, lifted: false,
-                    x0: q.x, y0: q.y, reach: 0, ink: [[q.x, q.y]], held: [] });
+                    x0: q.x, y0: q.y, reach: 0, ink: [[q.x, q.y]], held: [], doubt: [] });
                 ops.push(['pointerdown', q]);
             };
             // 另起一笔时才换到新的 target，上一笔的 pointerup 仍发给原来的
-            const send = (ops, target) => ops.forEach(([type, q]) => {
-                if (type === 'pointerdown') contact.target = target;
-                relay(type, { ...contact, ...q }, q.buttons, q.pressure);
+            const send = ops => ops.forEach(([type, q]) => {
+                if (type === 'pointerdown') contact.target = q.target;
+                relay(type, { ...contact, ...q, target: contact.target }, q.buttons, q.pressure);
             });
             const lift = () => {
                 const ops = [];
+                judge(contact, ops, true);
+                settle(contact, ops);
                 close(contact, ops, true);
                 send(ops);
             };
 
-            // 逐个采样点决定：接着写、先记下、断开，还是另起一笔。返回处理后的状态 c、要补发的事件 ops，
+            // 处理一个采样点：接着写、先记下、断开，还是另起一笔。shapeless：形状已经看过，不是同一笔
+            const step = (c, ops, q, shapeless) => {
+                if (c.doubt.length) {
+                    if (touching(q, c.peak) && !q.jump) { c.doubt.push(q); judge(c, ops); return; }
+                    judge(c, ops, true);
+                    settle(c, ops);
+                }
+                if (!touching(q, c.peak)) { close(c, ops, true); return; }
+                const light = below(q, c.peak, PEN_LIGHT_RATIO);
+                const before = c.held[c.held.length - 1];
+                if (!c.lifted && (q.jump || light || before)) {
+                    q.faint = below(q, c.peak, PEN_FAINT_RATIO);
+                    q.gap = q.jump ? Infinity : inkDistance(q.x, q.y, c.ink);
+                    // 离开笔迹时擦过；或者还没写开就擦过（先点后竖的 i）
+                    const grazed = ((q.faint || (before && before.faint)) && q.gap > PEN_LIGHT_TURN_PX)
+                        || (q.faint && c.reach <= PEN_MAX_GAP_PX);
+                    if (grazed && !q.jump && !shapeless) { c.doubt = [q]; judge(c, ops); return; }
+                    if (q.jump || grazed) close(c, ops, false);
+                    else if (light) { c.held.push(q); return; }
+                }
+                if (!c.lifted) [...c.held.splice(0), q].forEach(h => draw(c, ops, h));
+                else if (!light) open(c, ops, q);   // 断开后要重新压实才另起一笔
+            };
+            const judge = (c, ops, ended) => {
+                if (!c.doubt.length) return;
+                const same = penShape(c.ink, [...c.held, ...c.doubt], c.peak, ended);
+                if (same) [...c.held.splice(0), ...c.doubt.splice(0)].forEach(q => draw(c, ops, q));
+                else if (same === false) settle(c, ops);
+            };
+            // 不是同一笔：从擦过的那一点起照原来的规则重新处理
+            const settle = (c, ops) => {
+                while (c.doubt.length) {
+                    c.doubt.splice(0).forEach((q, i) => step(c, ops, q, !i));
+                }
+            };
+
+            // 逐个处理事件里的采样点。返回处理后的状态 c、要补发的事件 ops，
             // 以及 whole：所有采样都是压实了接着写，原来的事件可以直接放行
             const classify = e => {
                 let list = [];
                 try { list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; } catch (err) {}
                 list = list.filter(p => p.pointerId === contact.id);
-                const c = { ...contact, ink: contact.ink.slice(), held: contact.held.slice() };
+                const c = { ...contact, ink: contact.ink.slice(), held: contact.held.slice(), doubt: contact.doubt.slice() };
                 const ops = [];
-                let whole = !c.lifted && !c.held.length;
+                let whole = true;
                 for (const p of list.length ? list : [e]) {
                     // Safari 会在下一个事件里把上一批采样点再给一遍。不跳过的话，笔像是往回跳了一段，轻写处就会被当成跳开而断笔
                     const { last } = c;
                     if (p.timeStamp < last.time
                         || (p.timeStamp === last.time && p.clientX === last.x && p.clientY === last.y)) continue;
-                    const q = { x: p.clientX, y: p.clientY, time: p.timeStamp, buttons: p.buttons, pressure: p.pressure };
-                    const jump = Math.hypot(q.x - last.x, q.y - last.y) > PEN_MAX_GAP_PX;
+                    const q = { x: p.clientX, y: p.clientY, time: p.timeStamp, buttons: p.buttons, pressure: p.pressure, target: e.target };
+                    q.jump = Math.hypot(q.x - last.x, q.y - last.y) > PEN_MAX_GAP_PX;
                     c.last = q;
-                    if (!touching(p, c.peak)) { close(c, ops, true); whole = false; continue; }
-
-                    const light = below(p, c.peak, PEN_LIGHT_RATIO);
-                    const before = c.held[c.held.length - 1];
-                    if (!c.lifted && !jump && !light && !before) { draw(c, ops, q); continue; }
-                    whole = false;
-                    if (!c.lifted) {
-                        q.faint = below(p, c.peak, PEN_FAINT_RATIO);
-                        q.gap = jump ? Infinity : inkDistance(q.x, q.y, c.ink);
-                        const grazed = (q.faint || (before && before.faint)) && q.gap > PEN_LIGHT_TURN_PX;
-                        // 点还没写开就擦过：先点后竖的 i
-                        if (jump || grazed || (q.faint && c.reach <= PEN_MAX_GAP_PX)) close(c, ops, false);
-                        else if (light) c.held.push(q);
-                        else {
-                            c.held.splice(0).forEach(h => draw(c, ops, h));
-                            draw(c, ops, q);
-                        }
-                    }
-                    // 断开后要重新压实才另起一笔
-                    if (c.lifted && !light) open(c, ops, q);
+                    whole = whole && !c.lifted && !c.held.length && !c.doubt.length
+                        && touching(q, c.peak) && !q.jump && !below(q, c.peak, PEN_LIGHT_RATIO);
+                    step(c, ops, q);
                 }
-                return { c, ops, whole };
+                return { c, ops, whole: whole && !c.lifted && !c.held.length && !c.doubt.length };
             };
 
             // 按 1 代处理时事件原样放行；顺便看笔有没有悬停（没接触屏幕时的 pointermove），自动检测靠它
@@ -9725,11 +9875,11 @@ generation_failed:'Échec de la génération', network_api_retry:'Vérifiez le r
                 if (!whole) e.stopImmediatePropagation();
                 if (e.type !== 'pointermove') return;   // pointerrawupdate 的内容会在 pointermove 里再来一次
                 contact = c;
-                if (!whole) send(ops, e.target);
+                if (!whole) send(ops);
             };
             const onEnd = e => {
                 if (relaying || !contact || e.pointerId !== contact.id) return;
-                if (contact.held.length) lift();   // 补上轻写的收尾
+                if (contact.held.length || contact.doubt.length) lift();   // 补上轻写的收尾
                 contact = null;
             };
             const onBoundary = e => {

@@ -67,7 +67,7 @@ function setup({ model = 'pro', stored = false } = {}) {
     const context = vm.createContext({ window, setTimeout, clearTimeout, localStorage, updatePencilModelUI() {} });
     vm.runInContext(html.match(/^ +const PEN_\w+ = .*$/gm).join('\n')
         + `\nlet pencilModel = '${model}', pencilHoverSeen = ${stored};\n`
-        + ['pencilFiltersHover', 'notePencilHover', 'inkBlockPenGestures', 'installPenHoverGate', 'inkEventPoints']
+        + ['pencilFiltersHover', 'notePencilHover', 'inkBlockPenGestures', 'penShape', 'installPenHoverGate', 'inkEventPoints']
             .map(functionSource).join('\n')
         + '\ninstallPenHoverGate(window);', context);
     const send = (type, x, y, init = {}) => canvas.dispatchEvent(new PointerEvent(type, {
@@ -269,6 +269,74 @@ for (const [letter, write] of Object.entries(LETTERS)) {
         }
     });
 }
+
+// 按笔记页照片里的写法描出来：n、h、u 往上时斜着带过去，顶上偏尖；s 的下弯很短。每个点是 [x, y, 压力]，q 是最轻处的压力
+const LIGHT_SHAPES = {
+    's at its lower turn': q => [[10, 0, 0.45], [4, 1, 0.45], [0, 6, 0.45], [2, 9, 0.45], [8, 12, 0.22], [13, 15, q], [14, 17, q], [12, 20, q], [7, 21, 0.3], [2, 19, 0.4]],
+    's from its lower turn to its end': q => [[10, 0, 0.45], [4, 1, 0.45], [0, 6, 0.45], [2, 9, 0.45], [8, 12, 0.22], [13, 15, q], [14, 17, q], [12, 20, q], [7, 21, q]],
+    'n at the start of its arch': q => [[0, 0, 0.45], [0.5, 21, 0.45], [6, 11, 0.25], [9, 6, 0.08], [11, 2.5, q], [13, 1.5, q], [15, 5, 0.2], [17, 11, 0.45], [20, 22, 0.45]],
+    'h at the start of its arch': q => [[0, 0, 0.45], [-2.5, 41, 0.45], [2.5, 42, 0.45], [9, 28, 0.25], [12, 20, 0.08], [15, 13, q], [17, 12.5, q], [18, 18, 0.2], [18.6, 25, 0.45], [19.5, 41, 0.45]],
+    'u at its top': q => [[0, 0, 0.45], [3, 13, 0.45], [5.5, 14.5, 0.45], [8, 14, 0.45], [12, 7, 0.25], [15, 2, 0.08], [17.5, -2, q], [18.5, -1, q], [20, 3, 0.2], [23, 16, 0.45]],
+    'u at its bottom': q => [[0, 0, 0.45], [2.5, 11, 0.22], [4, 14, q], [6, 14.7, q], [8.5, 13.5, q], [10.5, 10, 0.2], [18, -2, 0.45], [20, 1, 0.45], [23, 16, 0.45]]
+};
+// 每隔约 2 像素一个采样点，两点之间压力按比例变化；zoom 是字的大小
+function shape(points, zoom = 1) {
+    const samples = [];
+    for (let i = 0; i + 1 < points.length; i++) {
+        const [[x1, y1, p1], [x2, y2, p2]] = [points[i], points[i + 1]];
+        const n = Math.max(1, Math.round(zoom * Math.hypot(x2 - x1, y2 - y1) / 2));
+        for (let j = 0; j < n; j++) {
+            const k = j / n;
+            samples.push([40 + zoom * (x1 + (x2 - x1) * k), 60 + zoom * (y1 + (y2 - y1) * k), p1 * (p2 / p1) ** k]);
+        }
+    }
+    const [x, y, p] = points[points.length - 1];
+    return [...samples, [40 + zoom * x, 60 + zoom * y, p]];
+}
+
+for (const [name, write] of Object.entries(LIGHT_SHAPES)) {
+    test(`a pen that only grazes the screen does not break ${name}`, () => {
+        // 最轻处是峰值的 10% 和 7%，都低于平常的抬笔线 12%；s 不看压力，3% 也不断
+        for (const ratio of name.startsWith('s ') ? [0.1, 0.07, 0.03] : [0.1, 0.07]) {
+            for (const zoom of [1, 1.8]) for (const again of [false, true]) {
+                const s = setup(), points = shape(write(0.45 * ratio), zoom);
+                contact(s, points, { again });
+                assert.deepEqual(s.strokes, [points.map(([x, y]) => [x, y])], `${ratio} of the peak, zoom ${zoom}, samples repeated: ${again}`);
+            }
+        }
+    });
+}
+
+test('a pen change that looks like part of an s, n or u is not joined', () => {
+    // 笔一直没离开屏幕，最轻处是峰值的 7% 到 11%。走势和 n、u 像，但一离开前一笔就轻，或者到顶以后才轻
+    const H = 0.45;
+    for (const ratio of [0.07, 0.09, 0.11]) for (const [name, first, second] of [
+        ['i to n', [[0, 0], [0, 20]], [[9, 1], [9, 20]]],
+        ['i with a tail to n', [[0, 0], [0, 15], [1, 19], [4, 20], [7, 18]], [[14, 1], [14, 20]]],
+        ['l to l', [[0, -18], [0, 20]], [[8, -18], [8, 20]]],
+        ['1 to 2', [[0, 0], [0, 20]], [[7, 3], [9, 0], [13, 0], [15, 4], [7, 20], [17, 20]]],
+        ['v to i', [[0, 0], [6, 20], [12, 0]], [[19, 1], [19, 20]]],
+        ['r to n', [[0, 0], [0, 20], [0.5, 8], [3, 2], [9, 2]], [[17, 2], [17, 20]]],
+        ['o to l', [[7, 0], [1, 5], [0, 12], [6, 20], [13, 14], [13, 5], [8, 0]], [[20, -16], [20, 20]]],
+        ['s to i', [[10, 0], [4, 1], [0, 6], [2, 9], [13, 15], [12, 20], [2, 19]], [[20, 0], [20, 20]]],
+        ['c to a comma', [[12, 2], [7, 0], [1, 5], [0, 12], [3, 19], [9, 20], [12, 18]], [[18, 18], [18, 22], [15, 26]]],
+        ['the bars of =', [[0, 0], [16, 0]], [[0, 7], [16, 7]]]
+    ]) {
+        const [x1, y1] = first[first.length - 1], [x2, y2] = second[0], q = H * ratio;
+        const between = [[0.2, 0.13], [0.35, q], [0.85, q]].map(([k, p]) => [x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, p]);
+        const points = [...first.map(p => [...p, H]), ...between, [x2, y2, 0.13], ...second.slice(1).map(p => [...p, H])];
+        const s = setup();
+        contact(s, shape(points));
+        assert.equal(s.strokes.length, 2, `${name}, ${ratio} of the peak`);
+    }
+});
+
+test('a graze after a finished s is not drawn', () => {
+    const s = setup();
+    const letter = shape([[10, 0, 0.45], [4, 1, 0.45], [0, 6, 0.45], [2, 9, 0.45], [13, 15, 0.45], [14, 17, 0.45], [12, 20, 0.45], [2, 19, 0.45]]);
+    contact(s, [...letter, [39, 76, 0.03], [37, 74, 0.03], [34, 73, 0.03], [30, 72, 0.03]]);
+    assert.deepEqual(s.strokes, [letter.map(([x, y]) => [x, y])]);
+});
 
 test('a pen change that the system does not report as a lift is never joined', () => {
     // 笔一直算接触屏幕，压力从写字的轻重落到接近 0，移到下一笔再压实：i 到 n、t 的横到竖、g 到 e
