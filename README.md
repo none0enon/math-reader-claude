@@ -145,7 +145,7 @@ iPhone/iPad PWA 中超过 5 分钟或 10 MB 的 AAC/M4A 长录音需要配置 Ge
 6. 插入工具可添加图片或音频；导出可勾选页面并打印或生成 PDF。图片可等比缩放：点一下图片后拖动角上的方块，或用两根手指在图片上捏合（BOOX 安装版只支持拖动方块）；Apple Pencil 模式下拖方块用 Pencil，捏合用手指。缩放可撤销。
 7. 点击页码可打开缩略图/大纲，跳页、调整页序，并把页面加入大纲。
 8. 搜索会查找文本框、媒体名和已建立的手写索引。手写内容需先点击 **AI 识别手写建立索引**。
-9. 套索选中笔迹后，浮动工具栏里 **AI 识别**（转文字）旁边的 **问 AI** 把选区截图发给 AI，可在输入框补充问题（可为空）。系统提示词与讲义页选中文字问 AI 相同，提问方式与阅读页套索问 AI 相同。回答在弹出面板里边生成边显示，可插入为文本框或复制。
+9. 套索选中笔迹后，浮动工具栏里 **AI 识别**（转文字）旁边的 **问 AI** 把选区截图发给 AI，可在输入框补充问题（可为空）。系统提示词和提问方式与阅读页套索问 AI 相同。回答在弹出面板里边生成边显示，可插入为文本框或复制。
 10. 左侧 **搜索** 上方的 **AI 对话** 打开当前页的独立对话，界面、提示词和操作（引用、编辑、重新生成、导出）与讲义页右下角的问 AI 相同。每次提问都把当前页渲染成图片作为附件发给 AI；对话历史按页分别保存（最多 30 条），开启 R2 同步时随元数据同步到其他设备。这两项在 **设置 → AI 功能分配 → 笔记** 中分别对应“套索选区问 AI”和“笔记 AI 对话”的三项。
 
 #### 加入复习
@@ -338,7 +338,7 @@ Create a notebook from the empty Notebooks column and choose Blank, Wide ruled, 
 - Insert images or audio. Select notebook pages for print or PDF export. To resize an image proportionally, tap it and drag a corner handle, or pinch it with two fingers (the BOOX app supports the handles only). In Apple Pencil mode, drag the handles with the Pencil and pinch with your fingers. Resizing can be undone.
 - Tap the page number for thumbnails/outlines, page jump, reordering, and outline entries.
 - Search covers text boxes, media names, and an optional AI-generated handwriting index.
-- After lasso-selecting strokes, **Ask AI** next to **AI recognize** (text conversion) in the floating toolbar sends an image of the selection, with an optional question. It uses the same system prompt as Ask AI on selected lecture text and the same question wording as Reader lasso Ask AI. The answer streams into a panel and can be inserted as a text box or copied.
+- After lasso-selecting strokes, **Ask AI** next to **AI recognize** (text conversion) in the floating toolbar sends an image of the selection, with an optional question. It uses the same system prompt and question wording as Reader lasso Ask AI. The answer streams into a panel and can be inserted as a text box or copied.
 - **AI chat**, above **Search** in the left toolbar, opens a separate chat for the current page with the same interface, prompts, and actions (quote, edit, regenerate, export) as the lecture viewer's Ask AI. Each question attaches an image of the current page. Chat history is kept per page (up to 30 messages) and syncs with the R2 metadata when sync is enabled. In **Settings → AI Feature Assignment → Notes**, these use “Ask AI about a lasso selection” and the three “Notes AI chat” features.
 
 To review a page, tap **Add to Review** in that notebook page. AI generates a Quiz and schedules stages for the same day, 2, 4, 7, and 21 days later. Handwrite the Quiz answer and tap **Complete** for 0–10 scoring, per-question checks, and full solutions. The app then prepares the next stage. Quiz view can always reopen the source note page; overdue items may receive consolidation work, while long-neglected plans can become invalid.
